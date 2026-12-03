@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
@@ -75,6 +76,16 @@ def create_app(
         resolved_settings,
         model_call_repository,
     )
+    test_model_gateway = resolved_model_gateway
+    if resolved_settings.admin_token and resolved_settings.model_test_provider:
+        test_model_gateway = create_model_gateway(
+            replace(
+                resolved_settings,
+                model_provider=resolved_settings.model_test_provider,
+                model_max_retries=0,
+            ),
+            model_call_repository,
+        )
     tool_call_repository = ToolCallRepository(resolved_settings.database_path)
     memory_repository = MemoryRepository(resolved_settings.database_path)
     memory_service = MemoryService(
@@ -115,10 +126,16 @@ def create_app(
                 await resolved_business_gateway.close()
             if owns_model_gateway:
                 await resolved_model_gateway.close()
+            if test_model_gateway is not resolved_model_gateway:
+                await test_model_gateway.close()
 
     app = FastAPI(title="Agent Support API", version="0.4.0", lifespan=lifespan)
     if resolved_settings.admin_token:
-        app.include_router(create_admin_router(resolved_settings.admin_token, trace_repository, eval_history))
+        app.include_router(
+            create_admin_router(
+                resolved_settings.admin_token, trace_repository, eval_history, test_model_gateway
+            )
+        )
     app.state.repository = repository
     app.state.settings = resolved_settings
     app.state.business_gateway = resolved_business_gateway

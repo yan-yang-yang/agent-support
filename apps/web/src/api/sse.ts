@@ -35,42 +35,37 @@ export async function streamMessage(options: StreamMessageOptions): Promise<void
   if (!response.ok || !response.body) {
     throw new Error(`SSE request failed: ${response.status}`)
   }
+  await readSse(response.body, options.onEvent)
+}
 
-  const reader = response.body.getReader()
+export async function readSse<Event>(body: ReadableStream<Uint8Array>, onEvent: (event: Event) => void) {
+  const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ""
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-
-    const blocks = buffer.split("\n\n")
-    buffer = blocks.pop() ?? ""
-    for (const block of blocks) {
-      const parsed = parseSseBlock(block)
-      if (parsed) options.onEvent(parsed)
+  function dispatch(block: string) {
+    let eventName = ""
+    const dataLines: string[] = []
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("event:")) eventName = line.slice(6).trim()
+      if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart())
     }
+    if (eventName && dataLines.length) onEvent({ type: eventName, data: JSON.parse(dataLines.join("\n")) } as Event)
   }
 
-  if (buffer.trim()) {
-    const parsed = parseSseBlock(buffer)
-    if (parsed) options.onEvent(parsed)
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const blocks = buffer.split(/\r?\n\r?\n/)
+      buffer = blocks.pop() ?? ""
+      blocks.forEach(dispatch)
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) dispatch(buffer)
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
-}
-
-function parseSseBlock(block: string): SupportStreamEvent | null {
-  let eventName = ""
-  const dataLines: string[] = []
-
-  for (const line of block.split("\n")) {
-    if (line.startsWith("event: ")) eventName = line.slice(7)
-    if (line.startsWith("data: ")) dataLines.push(line.slice(6))
-  }
-  if (!eventName || dataLines.length === 0) return null
-
-  return {
-    type: eventName,
-    data: JSON.parse(dataLines.join("\n")) as unknown,
-  } as SupportStreamEvent
 }

@@ -204,6 +204,12 @@ npm run dev -- --host 127.0.0.1
 
 Vite 会把 `/api` 请求代理到本机 `8000` 端口。
 
+### H5 模型测试
+
+启动本地 API 和 Vite H5 后，访问 [模型测试](http://127.0.0.1:5173/model-test)，或点 H5 顶部的「模型测试」。用 `APP_ADMIN_TOKEN` 解锁后输入提示词，可以查看流式回复、首段文本耗时、总耗时和 Token。供应商错误会直接显示，测试轮次不会进入客服历史和运营统计。页面入口只在 Vite 开发模式出现，模型 Key 始终由后端读取。
+
+测试页默认使用同一个模型。若要保持客服为 Fake Model，并单独测试配置的 OpenAI-Compatible 模型，设置 `MODEL_PROVIDER=fake` 和 `MODEL_TEST_PROVIDER=openai`。API 仍从 `.env` 读取已配置的 `OPENAI_BASE_URL`、`OPENAI_API_KEY` 和 `OPENAI_MODEL`。
+
 ## 验证
 
 ```bash

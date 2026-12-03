@@ -37,6 +37,7 @@ class Settings:
     business_internal_token: str = "dev-internal-token"
     business_timeout_seconds: float = 3.0
     model_provider: str = "fake"
+    model_test_provider: str | None = None
     openai_base_url: str = "https://api.openai.com/v1"
     openai_api_key: str | None = field(default=None, repr=False)
     openai_model: str | None = None
@@ -74,6 +75,7 @@ class Settings:
             ),
             business_timeout_seconds=float(os.getenv("APP_BUSINESS_TIMEOUT_SECONDS", "3")),
             model_provider=os.getenv("MODEL_PROVIDER", "fake"),
+            model_test_provider=os.getenv("MODEL_TEST_PROVIDER") or None,
             openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
             openai_api_key=os.getenv("OPENAI_API_KEY") or None,
             openai_model=os.getenv("OPENAI_MODEL") or None,

@@ -1,4 +1,4 @@
-import { History, Umbrella } from "lucide-react"
+import { FlaskConical, History, Umbrella } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 
@@ -26,17 +26,27 @@ export function ServiceHeader({ disabled = false, userName, onOpenHistory }: Ser
         </div>
       </div>
 
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="历史会话"
-        onClick={onOpenHistory}
-        disabled={disabled}
-        className="rounded-full text-[#5e6b78]"
-      >
-        <History className="size-5" />
-      </Button>
+      <div className="flex shrink-0 items-center gap-1">
+        {import.meta.env.DEV && (
+          <Button asChild variant="ghost" size="sm" className="text-[#5e6b78]">
+            <a href="/model-test" aria-label="模型测试" title="模型测试">
+              <FlaskConical aria-hidden="true" className="size-4" />
+              <span className="hidden min-[380px]:inline">模型测试</span>
+            </a>
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="历史会话"
+          onClick={onOpenHistory}
+          disabled={disabled}
+          className="rounded-full text-[#5e6b78]"
+        >
+          <History className="size-5" />
+        </Button>
+      </div>
     </header>
   )
 }

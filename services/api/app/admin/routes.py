@@ -6,13 +6,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ..evals.history import EvalHistory, EvalRun, EvalRunSummary
+from ..model_gateway.protocol import ModelGateway
 from ..observability.repository import TraceRepository
 from ..observability.types import TraceStatus
 from ..schemas import ModelSpanDTO, ToolSpanDTO, TraceDetailDTO, TurnTraceDTO
 from .metrics import AdminTraceQueries
+from .model_test import create_model_test_router
 
 
-def create_admin_router(token: str, repository: TraceRepository, eval_history: EvalHistory) -> APIRouter:
+def create_admin_router(
+    token: str,
+    repository: TraceRepository,
+    eval_history: EvalHistory,
+    model_test_gateway: ModelGateway,
+) -> APIRouter:
     token_bytes = token.encode()
     if len(token_bytes) < 32 or not token.isascii() or any(char.isspace() for char in token):
         raise ValueError("APP_ADMIN_TOKEN must contain at least 32 ASCII characters without whitespace")
@@ -28,6 +35,7 @@ def create_admin_router(token: str, repository: TraceRepository, eval_history: E
         response.headers.update(no_cache)
 
     router = APIRouter(prefix="/api/v1/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+    router.include_router(create_model_test_router(model_test_gateway))
     queries = AdminTraceQueries(repository)
 
     @router.get("/overview")
