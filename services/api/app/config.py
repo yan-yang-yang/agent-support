@@ -25,6 +25,7 @@ class Settings:
     database_path: Path
     environment: str = "development"
     default_user_id: str = "demo-user"
+    admin_token: str | None = field(default=None, repr=False)
     auth_secret: str = field(default=DEFAULT_AUTH_SECRET, repr=False)
     auth_required: bool = False
     auth_cookie_name: str = "support_session"
@@ -55,6 +56,7 @@ class Settings:
             database_path=Path(os.getenv("APP_DATABASE_PATH", default_path)),
             environment=os.getenv("APP_ENVIRONMENT", "development"),
             default_user_id=os.getenv("APP_DEFAULT_USER_ID", "demo-user"),
+            admin_token=os.getenv("APP_ADMIN_TOKEN") or None,
             auth_secret=os.getenv(
                 "APP_AUTH_SECRET",
                 DEFAULT_AUTH_SECRET,

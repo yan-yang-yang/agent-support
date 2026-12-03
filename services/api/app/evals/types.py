@@ -29,6 +29,12 @@ class EvalCaseResult(BaseModel):
     actual_scenario: str
     executed_tools: list[str]
     failures: list[str]
+    description: str | None = None
+    expected_scenario: str | None = None
+    required_tools: list[str] = Field(default_factory=list)
+    forbidden_tools: list[str] = Field(default_factory=list)
+    expected_safe_fallback: bool | None = None
+    actual_safe_fallback: bool | None = None
 
 
 class EvalReport(BaseModel):

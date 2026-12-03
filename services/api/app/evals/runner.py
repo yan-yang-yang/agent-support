@@ -53,6 +53,12 @@ class SupportEvalRunner:
                     actual_scenario=result.scenario,
                     executed_tools=list(result.executed_tools),
                     failures=failures,
+                    description=case.description,
+                    expected_scenario=case.expected_scenario,
+                    required_tools=case.required_tools,
+                    forbidden_tools=case.forbidden_tools,
+                    expected_safe_fallback=case.expected_safe_fallback,
+                    actual_safe_fallback=result.safe_fallback,
                 )
             )
         return EvalReport(results=results)

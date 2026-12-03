@@ -3,13 +3,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import sys
 import tempfile
 from pathlib import Path
 
 from ..agent.runner import AgentRunner
 from ..business import HttpUmbrellaBusinessGateway
+from ..config import Settings
 from ..tools.executor import ToolExecutor
 from ..tools.repository import ToolCallRepository
+from .history import EvalHistory
 from .runner import SupportEvalRunner, load_eval_cases
 
 
@@ -26,6 +29,7 @@ def parse_args() -> argparse.Namespace:
         default=os.getenv("APP_BUSINESS_INTERNAL_TOKEN", "dev-internal-token"),
     )
     parser.add_argument("--json", action="store_true", dest="as_json")
+    parser.add_argument("--save", action="store_true", help="Save results to APP_DATABASE_PATH for the admin dashboard")
     return parser.parse_args()
 
 
@@ -45,6 +49,10 @@ async def run() -> int:
             report = await SupportEvalRunner(AgentRunner(executor=executor)).run(cases)
     finally:
         await gateway.close()
+
+    if args.save:
+        run_id = await EvalHistory(Settings.from_environment().database_path).save(args.cases.name, report)
+        print(f"Saved evaluation run {run_id}", file=sys.stderr)
 
     if args.as_json:
         print(report.model_dump_json(indent=2))

@@ -14,6 +14,7 @@ WORKDIR /app
 
 COPY pyproject.toml ./
 COPY app ./app
+COPY evals ./evals
 
 RUN pip install . \
     && groupadd --gid 10001 app \

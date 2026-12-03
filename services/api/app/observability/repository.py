@@ -52,6 +52,10 @@ class TraceRepository:
                 "CREATE INDEX IF NOT EXISTS idx_turn_traces_request "
                 "ON turn_traces(request_id, created_at DESC)"
             )
+            await database.execute(
+                "CREATE INDEX IF NOT EXISTS idx_turn_traces_created "
+                "ON turn_traces(created_at DESC, id DESC)"
+            )
             await database.commit()
 
     async def start(

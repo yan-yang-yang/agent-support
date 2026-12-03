@@ -44,6 +44,7 @@ services:
       APP_ENVIRONMENT: ${APP_ENVIRONMENT:-demo}
       APP_DATABASE_PATH: /data/agent-support.db
       APP_DEFAULT_USER_ID: ${APP_DEFAULT_USER_ID:-demo-user}
+      APP_ADMIN_TOKEN: ${APP_ADMIN_TOKEN:-}
       APP_AUTH_SECRET: ${APP_AUTH_SECRET:-dev-auth-secret-change-me-32-bytes}
       APP_AUTH_REQUIRED: ${APP_AUTH_REQUIRED:-true}
       APP_AUTH_COOKIE_NAME: ${APP_AUTH_COOKIE_NAME:-support_session}
@@ -97,6 +98,23 @@ services:
     logging: *default-logging
     ports:
       - "${WEB_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-80}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - backend
+
+  admin:
+    profiles: ["admin"]
+    build:
+      context: ./apps/admin
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        NGINX_IMAGE: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "127.0.0.1:${ADMIN_PORT:-8081}:80"
     depends_on:
       api:
         condition: service_healthy

@@ -64,6 +64,30 @@ docker compose down
 
 不要在需要保留演示数据时执行 `docker compose down -v`。
 
+## 雨伞运营台
+
+客服概览、调用链 Trace 和客服质量使用独立的 React 管理端。模板来源与许可证见 `apps/admin/THIRD_PARTY_LICENSES.txt`。
+
+首次使用时，用 `openssl rand -hex 32` 生成管理员令牌，将它填入根目录 `.env` 的 `APP_ADMIN_TOKEN`。
+
+```bash
+docker compose --profile admin up -d --build
+docker compose exec api python -m app.evals --save
+```
+
+打开 [本机运营台](http://127.0.0.1:8081)，输入该令牌。管理端默认只绑定回环地址，客户 H5 的 Nginx 拒绝转发管理 API。令牌保留在当前页面内存中，刷新整个页面会要求重新登录。
+
+本地开发时，使用 `--env-file ../../.env` 启动 API，在 `apps/admin` 执行 `npm ci` 和 `npm run dev`，访问 [Vite 运营台](http://127.0.0.1:5174)。在 `services/api` 运行 `uv run python -m app.evals --save` 可生成实际的离线评测批次。评测进程使用与 API 相同的 `APP_DATABASE_PATH`，业务地址和内部令牌使用本机 mock-business 或专用测试环境的值。
+
+验收流程
+
+1. 在 H5 分别发送“附近哪里可以还伞？”和“我对最近一笔订单的计费有疑问”，返回后台刷新「客服概览」，核对轮次和场景分布。
+2. 点击场景进入调用链列表，打开一条记录，核对工具和模型调用、耗时、Token 与上下文摘要状态。
+3. 在「客服质量」打开刚保存的批次，核对预期行为和实际调用，打开「只看失败」筛选结果。
+4. 退出后台并输入错误令牌，确认无法读取数据。
+
+P95 用已记录耗时的结束轮次计算。失败率和降级率以已结束轮次为分母。评测通过率对应离线 Agent 回归用例，客户解决率和满意度需要单独的反馈数据。
+
 ## 本地启动
 
 ### 1. 模拟公共雨伞业务服务

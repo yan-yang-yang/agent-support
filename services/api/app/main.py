@@ -8,10 +8,12 @@ from fastapi import Cookie, Depends, FastAPI, Header, HTTPException, Query, Requ
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
+from .admin.routes import create_admin_router
 from .agent.runner import AgentRunner
 from .auth import AuthTokenError, SignedAuthService, USER_ID_PATTERN, UserIdentity
 from .business import BusinessGateway, HttpUmbrellaBusinessGateway
 from .config import DEFAULT_AUTH_SECRET, Settings
+from .evals.history import EvalHistory
 from .memory.repository import MemoryRepository
 from .memory.service import MemoryService
 from .memory.types import MEMORY_LABELS
@@ -83,6 +85,7 @@ def create_app(
         max_long_term_items=resolved_settings.memory_max_long_term_items,
     )
     trace_repository = TraceRepository(resolved_settings.database_path)
+    eval_history = EvalHistory(resolved_settings.database_path)
     trace_service = TraceService(trace_repository)
     tool_executor = ToolExecutor(
         gateway=resolved_business_gateway,
@@ -100,6 +103,8 @@ def create_app(
         await tool_call_repository.initialize()
         await memory_repository.initialize()
         await trace_repository.initialize()
+        if resolved_settings.admin_token:
+            await eval_history.initialize()
         try:
             yield
         finally:
@@ -112,6 +117,8 @@ def create_app(
                 await resolved_model_gateway.close()
 
     app = FastAPI(title="Agent Support API", version="0.4.0", lifespan=lifespan)
+    if resolved_settings.admin_token:
+        app.include_router(create_admin_router(resolved_settings.admin_token, trace_repository, eval_history))
     app.state.repository = repository
     app.state.settings = resolved_settings
     app.state.business_gateway = resolved_business_gateway
