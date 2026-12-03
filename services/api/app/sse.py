@@ -196,12 +196,14 @@ async def _stream_support_reply(
         ],
     )
     response_parts: list[str] = []
+    model_fallback_reason = None
     try:
         async for model_event in model_gateway.stream_chat(model_request):
             if isinstance(model_event, TextDelta) and model_event.delta:
                 response_parts.append(model_event.delta)
                 yield encode_sse("assistant.delta", {"delta": model_event.delta})
-    except ModelGatewayError:
+    except ModelGatewayError as error:
+        model_fallback_reason = error.safe_code
         separator = "\n\n" if response_parts else ""
         fallback = f"{separator}{verified_response}"
         for character in fallback:
@@ -212,6 +214,7 @@ async def _stream_support_reply(
 
     assistant_response = "".join(response_parts).strip()
     if not assistant_response:
+        model_fallback_reason = model_fallback_reason or "MODEL_NO_TEXT_OUTPUT"
         assistant_response = verified_response
         for character in assistant_response:
             yield encode_sse("assistant.delta", {"delta": character})
@@ -238,6 +241,7 @@ async def _stream_support_reply(
         {
             "requestId": request_id,
             "traceId": trace_session.id,
+            "modelFallbackReason": model_fallback_reason,
             "message": assistant_message.model_dump(mode="json"),
         },
     )

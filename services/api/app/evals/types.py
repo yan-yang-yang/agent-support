@@ -1,8 +1,26 @@
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, field_validator
+
+from ..schemas import TraceDetailDTO
+
+
+class ReplyCheck(BaseModel):
+    label: str = Field(min_length=1, max_length=150)
+    pattern: str = Field(min_length=1, max_length=400)
+    expect: Literal["present", "absent"] = "present"
+
+    @field_validator("pattern")
+    @classmethod
+    def validate_regex(cls, value: str) -> str:
+        try:
+            re.compile(value)
+        except re.error as error:
+            raise ValueError("invalid reply check pattern") from error
+        return value
 
 
 class EvalCase(BaseModel):
@@ -21,6 +39,19 @@ class EvalCase(BaseModel):
     required_tools: list[str] = Field(default_factory=list)
     forbidden_tools: list[str] = Field(default_factory=list)
     response_contains: list[str] = Field(default_factory=list)
+    reply_checks: list[ReplyCheck] = Field(default_factory=list)
+
+
+class EvalIssue(BaseModel):
+    stage: Literal["agent", "model", "reply", "pipeline"]
+    code: str
+    message: str
+
+
+class EvalReply(BaseModel):
+    content: str
+    fallback_reason: str | None = None
+    trace: TraceDetailDTO | None = None
 
 
 class EvalCaseResult(BaseModel):
@@ -35,10 +66,15 @@ class EvalCaseResult(BaseModel):
     forbidden_tools: list[str] = Field(default_factory=list)
     expected_safe_fallback: bool | None = None
     actual_safe_fallback: bool | None = None
+    issues: list[EvalIssue] = Field(default_factory=list)
+    reply: EvalReply | None = None
 
 
 class EvalReport(BaseModel):
     results: list[EvalCaseResult]
+    mode: Literal["agent", "full_reply"] = "agent"
+    model_provider: str | None = None
+    model: str | None = None
 
     @computed_field
     @property

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 import aiosqlite
@@ -16,6 +17,9 @@ class EvalRunSummary(BaseModel):
     created_at: datetime
     total: int
     passed: int
+    mode: Literal["agent", "full_reply"] = "agent"
+    model_provider: str | None = None
+    model: str | None = None
 
     @computed_field
     @property
@@ -65,7 +69,10 @@ class EvalHistory:
         async with aiosqlite.connect(self.path) as database:
             database.row_factory = aiosqlite.Row
             cursor = await database.execute(
-                """SELECT id, suite, created_at, total, passed
+                """SELECT id, suite, created_at, total, passed,
+                          COALESCE(json_extract(report_json, '$.mode'), 'agent') AS mode,
+                          json_extract(report_json, '$.model_provider') AS model_provider,
+                          json_extract(report_json, '$.model') AS model
                    FROM eval_runs ORDER BY created_at DESC, id DESC LIMIT ?""",
                 (limit,),
             )
@@ -80,4 +87,10 @@ class EvalHistory:
             return None
         record = dict(row)
         report = EvalReport.model_validate_json(record.pop("report_json"))
-        return EvalRun.model_validate({**record, "results": report.results})
+        return EvalRun(
+            **record,
+            results=report.results,
+            mode=report.mode,
+            model_provider=report.model_provider,
+            model=report.model,
+        )

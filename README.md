@@ -88,6 +88,21 @@ docker compose exec api python -m app.evals --save
 
 P95 用已记录耗时的结束轮次计算。失败率和降级率以已结束轮次为分母。评测通过率对应离线 Agent 回归用例，客户解决率和满意度需要单独的反馈数据。
 
+### 完整客服回复评测
+
+在 API 服务目录运行下列命令。使用与本地运营台相同的 `APP_DATABASE_PATH` 保存批次。评测可能创建模拟工单，业务服务须为 mock-business 或专用测试环境。非本地测试业务地址通过 `--business-base-url` 明确指定。
+
+```bash
+# 完整走一遍 H5 客服流式链路，使用 Fake Model
+uv run python -m app.evals --full-reply --save
+
+# 用后端 .env 的真实模型验证单条模拟计费用例，会调用模型供应商
+uv run python -m app.evals --full-reply --live-model --env-file ../../.env \
+  --case billing-refund-request --save
+```
+
+打开「客服质量」，选择「完整客服回复」批次，并展开「查看答复与 Trace」。评测记录路由和工具状态、模型兜底原因、最终文字以及独立的 Trace 快照。规则检查会标记金额与账单卡片不符、声称已退款或改账及用例要求的关键要素缺失。旧命令 `uv run python -m app.evals --save` 仍生成 Agent 规则批次。评测对话和 Trace 使用临时数据库，汇总不会进入客服运营指标。
+
 ## 本地启动
 
 ### 1. 模拟公共雨伞业务服务

@@ -65,6 +65,9 @@ export interface EvalRun {
   total: number
   passed: number
   pass_rate: number | null
+  mode: "agent" | "full_reply"
+  model_provider: string | null
+  model: string | null
 }
 
 export interface EvalDetail extends EvalRun {
@@ -80,6 +83,16 @@ export interface EvalDetail extends EvalRun {
     actual_safe_fallback: boolean | null
     passed: boolean
     failures: string[]
+    issues: {
+      stage: "agent" | "model" | "reply" | "pipeline"
+      code: string
+      message: string
+    }[]
+    reply: {
+      content: string
+      fallback_reason: string | null
+      trace: TraceDetail | null
+    } | null
   }[]
 }
 
