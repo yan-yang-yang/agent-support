@@ -219,6 +219,30 @@ npm run dev -- --host 127.0.0.1
 
 Vite 会把 `/api` 请求代理到本机 `8000` 端口。
 
+### 三个长链路客服 Demo
+
+本地 Vite H5 顶部的「场景演示」可切换三个独立的模拟身份。打开新会话，点该身份的快捷提问。每个身份只会读取自己的订单或扫码记录。使用本地 Compose 演示时，把表中链接的端口换为自己的 WEB_PORT（默认 80）。
+
+| 演示 | 提问 | 核验结果 |
+| --- | --- | --- |
+| [还伞后继续计费](http://127.0.0.1:5173/?demo_profile=demo-return-fee-user) | 伞已经还了，为什么还在计费？ | 5 次只读查询，核对 18:00 归还、18:20 关单及归还后的 ¥2.00 计费 |
+| [疑似重复扣款](http://127.0.0.1:5173/?demo_profile=demo-duplicate-payment-user) | 这笔订单怎么显示扣了两次？ | 3 次只读查询，区分一笔 ¥3.00 实扣和已撤销的预授权 |
+| [有伞却借不出](http://127.0.0.1:5173/?demo_profile=demo-borrow-failure-user) | 科技园 A 口显示有伞，为什么扫码借不出来？ | 4 次只读查询，提示开锁结果缺失并推荐已核实可借的科技园 B 口 |
+
+归还后计费场景出现「确认提交复核」后，点按钮或回复同样文字。当前会话的核查卡授权该笔订单创建模拟工单，同一用户和订单重复确认返回同一工单号。
+
+运营台「调用链 Trace」展示每次查询的触发理由、模型规划轮数和结果。真实模型最多规划两次、生成一次答复，总计最多六次只读查询。工具参数由当前登录身份和已核验对象绑定。规划不符合白名单时走规则补查，答复中的时间、金额和处理状态必须与核验文本一致。
+
+在 API 服务目录执行完整回复回归。保存批次时，`APP_DATABASE_PATH` 与本地运营台保持一致。
+
+```bash
+uv run python -m app.evals --full-reply --cases evals/investigation_cases.json --save
+
+# 仅真实调用一条完整核查用例
+uv run python -m app.evals --full-reply --live-model --env-file ../../.env \
+  --cases evals/investigation_cases.json --case return-overcharge --save
+```
+
 ### H5 模型测试
 
 启动本地 API 和 Vite H5 后，访问 [模型测试](http://127.0.0.1:5173/model-test)，或点 H5 顶部的「模型测试」。用 `APP_ADMIN_TOKEN` 解锁后输入提示词，可以查看流式回复、首段文本耗时、总耗时和 Token。供应商错误会直接显示，测试轮次不会进入客服历史和运营统计。页面入口只在 Vite 开发模式出现，模型 Key 始终由后端读取。

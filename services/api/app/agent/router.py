@@ -7,6 +7,9 @@ PROGRESS_LABELS: dict[Scenario, tuple[str, str, str]] = {
     "return_failure": ("识别还伞问题", "调用租借与网点工具", "整理处理建议"),
     "billing_dispute": ("识别计费问题", "调用订单与计费工具", "整理费用说明"),
     "nearby_station": ("识别网点需求", "调用附近网点工具", "筛选可用位置"),
+    "return_overcharge": ("识别归还后计费", "核对归还、关单和费用", "整理复核依据"),
+    "duplicate_payment": ("识别疑似重复扣款", "核对账单与支付记录", "说明实际扣款"),
+    "borrow_unavailable": ("识别扫码借伞异常", "检查伞桩和开锁记录", "提供可借网点"),
     "profile_update": ("识别用户偏好", "安全保存偏好", "确认记忆结果"),
     "unknown": ("识别用户问题", "检查可处理范围", "提供下一步建议"),
 }

@@ -1,7 +1,10 @@
-import { ChevronRight, MapPin, ReceiptText, UmbrellaOff } from "lucide-react"
+import { ChevronRight, MapPin, MessageCircleQuestion, ReceiptText, UmbrellaOff } from "lucide-react"
+
+import type { DemoScenario } from "@/lib/demoScenarios"
 
 interface QuickActionsProps {
   disabled: boolean
+  demoScenario?: DemoScenario
   onSelect: (value: string) => void
 }
 
@@ -27,7 +30,11 @@ const actions = [
   },
 ]
 
-export function QuickActions({ disabled, onSelect }: QuickActionsProps) {
+export function QuickActions({ disabled, demoScenario, onSelect }: QuickActionsProps) {
+  const availableActions = demoScenario
+    ? [{ label: demoScenario.label, helper: demoScenario.prompt, prompt: demoScenario.prompt, icon: MessageCircleQuestion, primary: true }]
+    : actions
+
   return (
     <section className="animate-message-in space-y-3">
       <div className="px-1">
@@ -36,7 +43,7 @@ export function QuickActions({ disabled, onSelect }: QuickActionsProps) {
       </div>
 
       <div className="space-y-2.5 pt-1">
-        {actions.map(({ label, helper, prompt, icon: Icon, primary }) => (
+        {availableActions.map(({ label, helper, prompt, icon: Icon, primary }) => (
           <button
             key={label}
             type="button"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Protocol
+from urllib.parse import quote
 
 import httpx
 
@@ -9,6 +10,12 @@ BusinessRecord = dict[str, Any]
 
 
 class BusinessGateway(Protocol):
+    async def get_support_demo_context(self, user_id: str) -> BusinessRecord: ...
+
+    async def get_support_demo_evidence(self, user_id: str, subject_id: str, evidence: str) -> BusinessRecord: ...
+
+    async def create_support_demo_review(self, user_id: str, subject_id: str) -> BusinessRecord: ...
+
     async def get_active_rental(self, user_id: str) -> BusinessRecord | None: ...
 
     async def list_recent_orders(self, user_id: str, limit: int = 10) -> list[BusinessRecord]: ...
@@ -60,6 +67,18 @@ class HttpUmbrellaBusinessGateway:
 
     async def close(self) -> None:
         await self._client.aclose()
+
+    async def get_support_demo_context(self, user_id: str) -> BusinessRecord:
+        path = f"/v1/support-demo/users/{quote(user_id, safe='')}/context"
+        return self._json(await self._request("GET", path))
+
+    async def get_support_demo_evidence(self, user_id: str, subject_id: str, evidence: str) -> BusinessRecord:
+        path = f"/v1/support-demo/users/{quote(user_id, safe='')}/evidence/{quote(evidence, safe='')}"
+        return self._json(await self._request("GET", path, params={"subject_id": subject_id}))
+
+    async def create_support_demo_review(self, user_id: str, subject_id: str) -> BusinessRecord:
+        path = f"/v1/support-demo/users/{quote(user_id, safe='')}/review"
+        return self._json(await self._request("POST", path, json={"subject_id": subject_id}))
 
     async def get_active_rental(self, user_id: str) -> BusinessRecord | None:
         response = await self._request("GET", f"/v1/users/{user_id}/active-rental")

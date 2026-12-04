@@ -5,10 +5,24 @@ import math
 import re
 from copy import deepcopy
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid5
+from threading import Lock
+from uuid import NAMESPACE_URL, UUID, uuid5
 
-from .models import Billing, Order, Rental, Station, SupportTicket, SupportTicketCreate
+from .models import (
+    Billing,
+    Order,
+    Rental,
+    Station,
+    SupportDemoContext,
+    SupportDemoProfile,
+    SupportTicket,
+    SupportTicketCreate,
+)
+
+
+SUPPORT_DEMO_REVIEW_NAMESPACE = uuid5(NAMESPACE_URL, "umbrella-support-demo-review")
 
 
 class BusinessRecordNotFoundError(LookupError):
@@ -32,7 +46,8 @@ class SeedStore:
             item["id"]: item for item in seed["stations"]
         }
         self._tickets_by_id: dict[str, SupportTicket] = {}
-        self._ticket_ids_by_key: dict[str, str] = {}
+        self._ticket_ids_by_key: dict[tuple[UUID, str], str] = {}
+        self._ticket_lock = Lock()
 
     @classmethod
     def from_default_seed(cls) -> "SeedStore":
@@ -90,24 +105,28 @@ class SeedStore:
                 matches.append(station.model_copy(update={"distance_m": distance}))
         return sorted(matches, key=lambda station: station.distance_m or 0)
 
-    def create_ticket(self, payload: SupportTicketCreate) -> SupportTicket:
+    def create_ticket(
+        self, payload: SupportTicketCreate, *, idempotency_namespace: UUID = NAMESPACE_URL
+    ) -> SupportTicket:
         self._require_user(payload.user_id)
-        existing_id = self._ticket_ids_by_key.get(payload.idempotency_key)
-        if existing_id:
-            return self._tickets_by_id[existing_id].model_copy(deep=True)
+        key = (idempotency_namespace, payload.idempotency_key)
+        with self._ticket_lock:
+            existing_id = self._ticket_ids_by_key.get(key)
+            if existing_id:
+                return self._tickets_by_id[existing_id].model_copy(deep=True)
 
-        stable_id = f"TKT-{uuid5(NAMESPACE_URL, payload.idempotency_key).hex[:12].upper()}"
-        ticket = SupportTicket(
-            id=stable_id,
-            user_id=payload.user_id,
-            category=payload.category,
-            references=deepcopy(payload.references),
-            summary=payload.summary,
-            status="open",
-            created_at=datetime.now(UTC),
-        )
-        self._tickets_by_id[ticket.id] = ticket
-        self._ticket_ids_by_key[payload.idempotency_key] = ticket.id
+            stable_id = f"TKT-{uuid5(*key).hex[:12].upper()}"
+            ticket = SupportTicket(
+                id=stable_id,
+                user_id=payload.user_id,
+                category=payload.category,
+                references=deepcopy(payload.references),
+                summary=payload.summary,
+                status="open",
+                created_at=datetime.now(UTC),
+            )
+            self._tickets_by_id[ticket.id] = ticket
+            self._ticket_ids_by_key[key] = ticket.id
         return ticket.model_copy(deep=True)
 
     def get_ticket(self, ticket_id: str) -> SupportTicket:
@@ -115,6 +134,44 @@ class SeedStore:
         if ticket is None:
             raise BusinessRecordNotFoundError(f"Ticket not found: {ticket_id}")
         return ticket.model_copy(deep=True)
+
+    def get_support_demo_context(self, user_id: str) -> SupportDemoContext:
+        return self._get_support_demo_profile(user_id).context
+
+    def get_support_demo_evidence(
+        self, user_id: str, subject_id: str, evidence: str
+    ) -> dict[str, object]:
+        profile = self._get_support_demo_profile(user_id, subject_id)
+        record = profile.evidence.get(evidence)
+        if record is None:
+            raise BusinessRecordNotFoundError("Support demo evidence not found")
+        return deepcopy(record)
+
+    def create_support_demo_review(self, user_id: str, subject_id: str) -> SupportTicket:
+        context = self._get_support_demo_profile(user_id, subject_id).context
+        if context.scenario != "return_overcharge":
+            raise BusinessRecordNotFoundError("Support demo review not found")
+
+        scope = json.dumps([user_id, subject_id, context.scenario])
+        payload = SupportTicketCreate(
+            user_id=user_id,
+            category="billing_dispute",
+            references={"order_id": subject_id},
+            summary="复核还伞确认后产生的费用",
+            idempotency_key=sha256(scope.encode()).hexdigest(),
+        )
+        return self.create_ticket(payload, idempotency_namespace=SUPPORT_DEMO_REVIEW_NAMESPACE)
+
+    def _get_support_demo_profile(
+        self, user_id: str, subject_id: str | None = None
+    ) -> SupportDemoProfile:
+        raw_profile = self._require_user(user_id).get("support_demo")
+        if raw_profile is None:
+            raise BusinessRecordNotFoundError("Support demo profile not found")
+        profile = SupportDemoProfile.model_validate(raw_profile)
+        if subject_id is not None and subject_id != profile.context.subject_id:
+            raise BusinessRecordNotFoundError("Support demo subject not found")
+        return profile
 
     def _require_user(self, user_id: str) -> dict[str, object]:
         return self._users[self._resolve_user_id(user_id)]

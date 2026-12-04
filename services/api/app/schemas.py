@@ -50,6 +50,9 @@ class DemoSessionRequest(BaseModel):
         "demo-return-user",
         "demo-billing-user",
         "demo-nearby-user",
+        "demo-return-fee-user",
+        "demo-duplicate-payment-user",
+        "demo-borrow-failure-user",
     ] = "demo-user"
 
 
@@ -111,6 +114,7 @@ class ToolSpanDTO(BaseModel):
     latency_ms: int | None
     created_at: datetime
     completed_at: datetime | None
+    reason: str | None = None
 
 
 class ModelSpanDTO(BaseModel):
@@ -129,10 +133,21 @@ class ModelSpanDTO(BaseModel):
     completed_at: datetime | None
 
 
+class TraceDecisionDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    outcome: str
+    reason: str
+    planning_rounds: int
+
+
 class TraceDetailDTO(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     trace: TurnTraceDTO
     tool_spans: list[ToolSpanDTO]
     model_spans: list[ModelSpanDTO]
+    decision: TraceDecisionDTO | None = None
 
 
 class TraceSummaryDTO(BaseModel):

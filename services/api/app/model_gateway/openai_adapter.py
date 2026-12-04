@@ -67,9 +67,10 @@ class OpenAICompatibleAdapter:
         finish_reason = "stop"
         emitted_output = False
         finalized = False
+        retries = self._max_retries if request.max_retries is None else min(self._max_retries, request.max_retries)
 
         try:
-            for attempt in range(self._max_retries + 1):
+            for attempt in range(retries + 1):
                 try:
                     async with self._client.stream(
                         "POST",
@@ -120,11 +121,11 @@ class OpenAICompatibleAdapter:
                     raise
                 except (httpx.TimeoutException, httpx.RequestError) as error:
                     normalized = self._transport_error(error)
-                    if emitted_output or attempt >= self._max_retries:
+                    if emitted_output or attempt >= retries:
                         raise normalized from error
                     await self._retry_pause(attempt)
                 except ModelGatewayError as error:
-                    if emitted_output or not error.retryable or attempt >= self._max_retries:
+                    if emitted_output or not error.retryable or attempt >= retries:
                         raise
                     await self._retry_pause(attempt)
 

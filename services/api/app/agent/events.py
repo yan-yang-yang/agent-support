@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, TypeAlias
 
+from ..observability.types import TraceDecision
 from .state import Scenario
 
 
@@ -31,6 +32,7 @@ class AgentResult:
     tool_results: tuple[dict[str, Any], ...]
     safe_fallback: bool
     error_code: str | None
+    decision: TraceDecision | None = None
 
 
 @dataclass(frozen=True, slots=True)

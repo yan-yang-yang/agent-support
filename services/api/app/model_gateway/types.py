@@ -40,6 +40,7 @@ class ModelRequest(BaseModel):
     tools: list[ToolDefinition] = Field(default_factory=list)
     temperature: float | None = Field(default=None, ge=0, le=2)
     max_output_tokens: int | None = Field(default=None, ge=1, le=32_768)
+    max_retries: int | None = Field(default=None, ge=0)
     request_id: str | None = None
     conversation_id: str | None = None
 

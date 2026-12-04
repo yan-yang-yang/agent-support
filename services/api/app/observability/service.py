@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .repository import TraceRepository
-from .types import TraceStatus, TurnTrace
+from .types import TraceDecision, TraceStatus, TurnTrace
 
 
 @dataclass(slots=True)
@@ -17,6 +17,7 @@ class TraceSession:
     summary_used: bool = False
     long_term_memory_count: int = 0
     finished: bool = False
+    decision: TraceDecision | None = None
 
     @property
     def id(self) -> str:
@@ -35,6 +36,7 @@ class TraceSession:
             recent_message_count=self.recent_message_count,
             summary_used=self.summary_used,
             long_term_memory_count=self.long_term_memory_count,
+            decision=self.decision,
         )
 
 

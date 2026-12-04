@@ -15,6 +15,88 @@
     "demo-nearby-user": {
       "name": "附近网点场景用户",
       "active_rental_id": null
+    },
+    "demo-return-fee-user": {
+      "name": "还伞后仍计费场景用户",
+      "support_demo": {
+        "context": {
+          "scenario": "return_overcharge",
+          "subject_id": "DEMO-RETURN-001",
+          "station_name": "科技园 A 口"
+        },
+        "evidence": {
+          "return_receipt": {
+            "returned_at": "2026-11-16T18:00:00+08:00",
+            "umbrella_id": "UMB-DEMO-1",
+            "confirmed": true
+          },
+          "order_timeline": {
+            "opened_at": "2026-11-16T17:40:00+08:00",
+            "closed_at": "2026-11-16T18:20:00+08:00",
+            "umbrella_id": "UMB-DEMO-1"
+          },
+          "billing_window": {
+            "total_cents": 400,
+            "segments": [
+              {
+                "from_at": "2026-11-16T17:40:00+08:00",
+                "to_at": "2026-11-16T18:00:00+08:00",
+                "amount_cents": 200
+              },
+              {
+                "from_at": "2026-11-16T18:00:00+08:00",
+                "to_at": "2026-11-16T18:20:00+08:00",
+                "amount_cents": 200
+              }
+            ]
+          },
+          "payment_ledger": {
+            "entries": [{"status": "captured", "amount_cents": 400}]
+          }
+        }
+      }
+    },
+    "demo-duplicate-payment-user": {
+      "name": "疑似重复扣款场景用户",
+      "support_demo": {
+        "context": {
+          "scenario": "duplicate_payment",
+          "subject_id": "DEMO-PAY-001",
+          "station_name": "科技园 A 口"
+        },
+        "evidence": {
+          "billing_window": {"total_cents": 300, "segments": []},
+          "payment_ledger": {
+            "entries": [
+              {"status": "captured", "amount_cents": 300},
+              {"status": "authorization_reversed", "amount_cents": 300}
+            ]
+          }
+        }
+      }
+    },
+    "demo-borrow-failure-user": {
+      "name": "借伞失败场景用户",
+      "support_demo": {
+        "context": {
+          "scenario": "borrow_unavailable",
+          "subject_id": "DEMO-BORROW-001",
+          "station_name": "科技园 A 口"
+        },
+        "evidence": {
+          "device_health": {
+            "station_name": "科技园 A 口",
+            "online": true,
+            "available_umbrellas": 4
+          },
+          "unlock_result": {"status": "missing"},
+          "nearby_borrow": {
+            "station_name": "科技园 B 口",
+            "available_umbrellas": 3,
+            "distance_m": 180
+          }
+        }
+      }
     }
   },
   "rentals": [

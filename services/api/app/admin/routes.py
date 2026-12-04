@@ -9,7 +9,7 @@ from ..evals.history import EvalHistory, EvalRun, EvalRunSummary
 from ..model_gateway.protocol import ModelGateway
 from ..observability.repository import TraceRepository
 from ..observability.types import TraceStatus
-from ..schemas import ModelSpanDTO, ToolSpanDTO, TraceDetailDTO, TurnTraceDTO
+from ..schemas import TraceDetailDTO
 from .metrics import AdminTraceQueries
 from .model_test import create_model_test_router
 
@@ -63,11 +63,7 @@ def create_admin_router(
         detail = await repository.get_detail(trace_id, owner) if owner is not None else None
         if detail is None:
             raise HTTPException(404, "Trace 不存在", headers=no_cache)
-        return TraceDetailDTO(
-            trace=TurnTraceDTO.model_validate(detail.trace),
-            tool_spans=[ToolSpanDTO.model_validate(span) for span in detail.tool_spans],
-            model_spans=[ModelSpanDTO.model_validate(span) for span in detail.model_spans],
-        )
+        return TraceDetailDTO.model_validate(detail)
 
     @router.get("/eval-runs", response_model=list[EvalRunSummary])
     async def eval_runs(limit: int = Query(default=30, ge=1, le=100)) -> list[EvalRunSummary]:

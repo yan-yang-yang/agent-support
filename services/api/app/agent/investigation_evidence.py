@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, NonNegativeInt
+
+
+Investigation = Literal["return_overcharge", "duplicate_payment", "borrow_unavailable"]
+PROFILES: dict[str, Investigation] = {
+    "demo-return-fee-user": "return_overcharge",
+    "demo-duplicate-payment-user": "duplicate_payment",
+    "demo-borrow-failure-user": "borrow_unavailable",
+}
+REVIEW_CONFIRMATION = "确认提交复核"
+
+
+class Scope(BaseModel):
+    scenario: Investigation
+    subject_id: str
+    station_name: str
+
+
+class ReturnReceipt(BaseModel):
+    returned_at: AwareDatetime
+    umbrella_id: str
+    confirmed: bool
+
+
+class OrderTimeline(BaseModel):
+    opened_at: AwareDatetime
+    closed_at: AwareDatetime
+    umbrella_id: str
+
+
+class ChargeSegment(BaseModel):
+    from_at: AwareDatetime
+    to_at: AwareDatetime
+    amount_cents: NonNegativeInt
+
+
+class BillingWindow(BaseModel):
+    total_cents: NonNegativeInt
+    segments: list[ChargeSegment]
+
+
+class PaymentEntry(BaseModel):
+    status: Literal["captured", "authorization_reversed", "authorized", "pending", "refunded"]
+    amount_cents: NonNegativeInt
+
+
+class Payments(BaseModel):
+    entries: list[PaymentEntry]
+
+
+class DeviceHealth(BaseModel):
+    station_name: str
+    online: bool
+    available_umbrellas: NonNegativeInt
+
+
+class UnlockResult(BaseModel):
+    status: Literal["missing", "failed", "succeeded"]
+
+
+class NearbyBorrow(BaseModel):
+    station_name: str
+    available_umbrellas: NonNegativeInt
+    distance_m: NonNegativeInt
+
+
+class Review(BaseModel):
+    id: str
+    status: Literal["open"]
+
+
+TOOL_MODELS: dict[str, type[BaseModel]] = {
+    "scope": Scope,
+    "return_receipt": ReturnReceipt,
+    "order_timeline": OrderTimeline,
+    "billing_window": BillingWindow,
+    "payment_ledger": Payments,
+    "device_health": DeviceHealth,
+    "unlock_result": UnlockResult,
+    "nearby_borrow": NearbyBorrow,
+    "review": Review,
+}
+TOOL_NAMES = {
+    "scope": "get_support_demo_context",
+    "return_receipt": "get_return_receipt",
+    "order_timeline": "get_order_timeline",
+    "billing_window": "get_billing_window",
+    "payment_ledger": "get_payment_ledger",
+    "device_health": "get_device_health",
+    "unlock_result": "get_unlock_result",
+    "nearby_borrow": "find_verified_borrow_station",
+    "review": "create_support_demo_review",
+}
+TOOL_REASONS = {
+    "scope": "按当前登录身份定位这次咨询的业务对象",
+    "return_receipt": "用户描述已归还，需要查伞桩是否登记成功",
+    "order_timeline": "用户描述仍在计费，需要核对订单何时关闭",
+    "billing_window": "用账单计费区间或应付金额核对争议",
+    "payment_ledger": "区分已入账扣款和撤销的预授权",
+    "device_health": "库存显示有伞，需要核对伞桩是否在线",
+    "unlock_result": "需要查该用户本次扫码的开锁结果",
+    "nearby_borrow": "本次开锁原因待核实，查询可用的替代网点",
+    "review": "当前用户确认提交该订单的复核申请",
+}
+
+
+def confirm_requested(text: str) -> bool:
+    return text.strip().rstrip("。.!！").strip() == REVIEW_CONFIRMATION
+
+
+def investigation_for(user_id: str, text: str, previous_card: dict | None = None) -> Investigation | None:
+    scenario = PROFILES.get(user_id.partition("~")[0])
+    if scenario == "return_overcharge" and confirm_requested(text):
+        return scenario
+    compact = "".join(text.split())
+    if scenario == "return_overcharge":
+        if any(word in compact for word in ("还伞", "归还", "还了", "插回")) and any(
+            word in compact for word in ("计费", "扣费", "扣款")
+        ):
+            return scenario
+    elif scenario == "duplicate_payment":
+        if any(word in compact for word in ("扣了两次", "扣了2次", "扣了两笔", "重复扣", "两笔扣款", "两次扣款")):
+            return scenario
+    elif scenario == "borrow_unavailable":
+        if any(word in compact for word in ("借不出", "借不了", "借伞失败", "不出伞", "没出伞", "不开锁")):
+            return scenario
+    if scenario and previous_card and previous_card.get("case") == scenario and compact in {
+        "还是不行", "那怎么办", "怎么处理", "请再查一下", "帮我再查一下",
+    }:
+        return scenario
+    return None
+
+
+def available_tools(scenario: Investigation, reads: dict[str, BaseModel | None]) -> list[str]:
+    if scenario == "return_overcharge":
+        names = ("return_receipt", "order_timeline")
+        receipt = reads.get("return_receipt")
+        timeline = reads.get("order_timeline")
+        if isinstance(receipt, ReturnReceipt) and receipt.confirmed and isinstance(timeline, OrderTimeline):
+            if receipt.umbrella_id == timeline.umbrella_id and timeline.opened_at <= receipt.returned_at <= timeline.closed_at:
+                names = ("billing_window", "payment_ledger")
+    elif scenario == "duplicate_payment":
+        names = ("billing_window", "payment_ledger")
+    else:
+        names = ("device_health", "unlock_result")
+        if "device_health" in reads and "unlock_result" in reads:
+            unlock = reads["unlock_result"]
+            names = () if isinstance(unlock, UnlockResult) and unlock.status == "succeeded" else ("nearby_borrow",)
+    return [name for name in names if name not in reads]
+
+
+def money(cents: int) -> str:
+    return f"¥{cents // 100}.{cents % 100:02d}"
+
+
+def clock(value: datetime) -> str:
+    return value.strftime("%H:%M")
+
+
+def captured(payments: Payments) -> int:
+    return sum(entry.amount_cents for entry in payments.entries if entry.status == "captured")

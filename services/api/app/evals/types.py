@@ -32,6 +32,9 @@ class EvalCase(BaseModel):
         "return_failure",
         "billing_dispute",
         "nearby_station",
+        "return_overcharge",
+        "duplicate_payment",
+        "borrow_unavailable",
         "profile_update",
         "unknown",
     ]
@@ -40,6 +43,8 @@ class EvalCase(BaseModel):
     forbidden_tools: list[str] = Field(default_factory=list)
     response_contains: list[str] = Field(default_factory=list)
     reply_checks: list[ReplyCheck] = Field(default_factory=list)
+    expected_outcome: Literal["review_available", "resolved", "evidence_missing"] | None = None
+    expected_tool_count: int | None = Field(default=None, ge=0, le=6)
 
 
 class EvalIssue(BaseModel):

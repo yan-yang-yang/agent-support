@@ -34,7 +34,16 @@ export interface StationCardData {
   }>
 }
 
-export type BusinessCardData = ActiveRentalCardData | BillingCardData | StationCardData
+export interface InvestigationCardData {
+  kind: "investigation"
+  outcome: "review_available" | "resolved" | "evidence_missing" | "review_submitted"
+  title: string
+  facts: Array<{ label: string; value: string }>
+  orderId?: string
+  ticketId?: string
+}
+
+export type BusinessCardData = ActiveRentalCardData | BillingCardData | StationCardData | InvestigationCardData
 
 export interface ChatMessage {
   id: string

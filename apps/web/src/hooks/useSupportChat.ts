@@ -92,7 +92,7 @@ export function useSupportChat() {
   const sendMessage = useCallback(
     async (rawText: string) => {
       const content = rawText.trim()
-      if (!content || isStreaming) return
+      if (!content || isStreaming || activeController.current) return
 
       let conversationId = activeConversationId
       if (!conversationId) conversationId = await newConversation()
@@ -155,7 +155,8 @@ export function useSupportChat() {
         await streamMessage({ conversationId, content, requestId, signal: controller.signal, onEvent })
         await refreshConversations()
       } catch (streamError) {
-        if (!(streamError instanceof DOMException && streamError.name === "AbortError")) {
+        const wasAborted = streamError instanceof DOMException && streamError.name === "AbortError"
+        if (activeController.current === controller && !wasAborted) {
           setError("流式连接中断，请稍后重试。")
           setMessages((current) =>
             current.map((message) =>
@@ -166,11 +167,13 @@ export function useSupportChat() {
           )
         }
       } finally {
-        activeController.current = null
-        setIsStreaming(false)
-        setMessages((current) =>
-          current.map((message) => (message.id === assistantTempId ? { ...message, streaming: false } : message)),
-        )
+        if (activeController.current === controller) {
+          activeController.current = null
+          setIsStreaming(false)
+          setMessages((current) =>
+            current.map((message) => (message.id === assistantTempId ? { ...message, streaming: false } : message)),
+          )
+        }
       }
     },
     [activeConversationId, isStreaming, newConversation, refreshConversations],

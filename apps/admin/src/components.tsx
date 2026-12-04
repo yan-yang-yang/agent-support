@@ -52,6 +52,9 @@ export function PeriodSelect({ days, onChange }: { days: number; onChange: (days
 }
 
 export const scenarios: Record<string, string> = {
+  return_overcharge: "还伞后继续计费",
+  duplicate_payment: "疑似重复扣款",
+  borrow_unavailable: "有伞却借不出",
   return_failure: "还伞失败",
   billing_dispute: "计费争议",
   nearby_station: "附近网点",
@@ -62,6 +65,18 @@ export const scenarios: Record<string, string> = {
 
 export function scenarioName(value: string | null) {
   return value ? scenarios[value] ?? value : scenarios.unclassified
+}
+
+const decisionNames = new Map([
+  ["review_available", "可申请复核"],
+  ["resolved", "已查明"],
+  ["evidence_missing", "证据不足"],
+  ["review_submitted", "已提交复核"],
+  ["confirmation_required", "待用户确认"],
+])
+
+export function decisionName(value: string) {
+  return decisionNames.get(value) ?? value
 }
 
 export const statuses: Record<string, { label: string; tone: string }> = {

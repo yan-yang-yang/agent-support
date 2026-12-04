@@ -5,7 +5,17 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 
-from .models import Billing, Order, Rental, Station, SupportTicket, SupportTicketCreate
+from .models import (
+    Billing,
+    Order,
+    Rental,
+    Station,
+    SupportDemoContext,
+    SupportDemoReview,
+    SupportDemoReviewCreate,
+    SupportTicket,
+    SupportTicketCreate,
+)
 from .store import BusinessRecordNotFoundError, SeedStore
 
 
@@ -127,3 +137,44 @@ def get_support_ticket(ticket_id: str, store: SeedStore = Depends(get_store)) ->
         return store.get_ticket(ticket_id)
     except BusinessRecordNotFoundError as error:
         raise not_found(error) from error
+
+
+support_demo_router = APIRouter(
+    prefix="/support-demo/users/{user_id}", dependencies=[Depends(require_internal_token)]
+)
+
+
+@support_demo_router.get("/context", response_model=SupportDemoContext)
+def get_support_demo_context(
+    user_id: str, store: SeedStore = Depends(get_store)
+) -> SupportDemoContext:
+    try:
+        return store.get_support_demo_context(user_id)
+    except BusinessRecordNotFoundError as error:
+        raise not_found(error) from error
+
+
+@support_demo_router.get("/evidence/{evidence}")
+def get_support_demo_evidence(
+    user_id: str, evidence: str, subject_id: str, store: SeedStore = Depends(get_store)
+) -> dict[str, object]:
+    try:
+        return store.get_support_demo_evidence(user_id, subject_id, evidence)
+    except BusinessRecordNotFoundError as error:
+        raise not_found(error) from error
+
+
+@support_demo_router.post(
+    "/review", response_model=SupportDemoReview, status_code=status.HTTP_201_CREATED
+)
+def create_support_demo_review(
+    user_id: str, payload: SupportDemoReviewCreate, store: SeedStore = Depends(get_store)
+) -> SupportDemoReview:
+    try:
+        ticket = store.create_support_demo_review(user_id, payload.subject_id)
+    except BusinessRecordNotFoundError as error:
+        raise not_found(error) from error
+    return SupportDemoReview(id=ticket.id, status=ticket.status)
+
+
+router.include_router(support_demo_router)

@@ -2,7 +2,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import { useAdminData, type TraceDetail, type TracePage } from "./api"
 import { Card, Empty, PanelHeading, PeriodSelect, RequestStatus, Status, Table,
-  dateTime, duration, integer, scenarioName, scenarios, statuses } from "./components"
+  dateTime, decisionName, duration, integer, scenarioName, scenarios, statuses } from "./components"
 import { selectedDays } from "./Overview"
 
 const traceStatuses = ["started", "completed", "failed", "cancelled"]
@@ -109,6 +109,14 @@ export function TraceDetailPage({ token }: { token: string }) {
         <div><span>输入 / 输出 Token</span><strong>{integer(trace.prompt_tokens)} / {integer(trace.completion_tokens)}</strong></div>
         <div><span>开始时间</span><strong>{dateTime(trace.created_at)}</strong></div>
       </Card>
+      {detail.decision && <Card className="mb-3.5">
+        <PanelHeading title="客服决策" />
+        <dl className="data-pairs">
+          <div><dt>结果</dt><dd>{decisionName(detail.decision.outcome)}</dd></div>
+          <div><dt>判断依据</dt><dd className="wrap">{detail.decision.reason}</dd></div>
+          <div><dt>模型规划轮数</dt><dd>{integer(detail.decision.planning_rounds)}</dd></div>
+        </dl>
+      </Card>}
       <Card>
         <PanelHeading title="执行时间轴" detail="相对轮次起点 · 工具和模型调用" />
         <Timeline detail={detail} />
@@ -136,9 +144,15 @@ export function TraceDetailPage({ token }: { token: string }) {
 }
 
 function Timeline({ detail }: { detail: TraceDetail }) {
+  const planningRounds = detail.decision?.planning_rounds ?? 0
   const spans = [
-    ...detail.tool_spans.map((span) => ({ ...span, type: "工具", label: span.name, meta: span.retryable ? "可重试" : null })),
-    ...detail.model_spans.map((span) => ({ ...span, type: "模型", label: `${span.provider} / ${span.model}`, meta: `${integer(span.total_tokens)} token` })),
+    ...detail.tool_spans.map((span) => ({
+      ...span, kind: "tool", type: "工具", label: span.name, meta: span.retryable ? "可重试" : null,
+    })),
+    ...detail.model_spans.map((span, index) => ({
+      ...span, kind: "model", type: index < planningRounds ? `模型规划 ${index + 1}` : "模型",
+      label: `${span.provider} / ${span.model}`, meta: `${integer(span.total_tokens)} token`, reason: null,
+    })),
   ].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
   if (!spans.length) return <Empty>该轮没有已记录的工具或模型调用。</Empty>
   const start = Date.parse(detail.trace.created_at)
@@ -152,10 +166,13 @@ function Timeline({ detail }: { detail: TraceDetail }) {
     {spans.map((span) => {
       const left = offset(span.created_at) / scale * 100
       const width = span.completed_at ? Math.max(0, offset(span.completed_at) - offset(span.created_at)) / scale * 100 : 0
-      return <div className="timeline-row" key={`${span.type}-${span.id}`}>
-        <div><small>{span.type}</small><strong className="mono wrap">{span.label}</strong></div>
+      return <div className="timeline-row" key={`${span.kind}-${span.id}`}>
+        <div>
+          <small>{span.type}</small><strong className="mono wrap">{span.label}</strong>
+          {span.reason && <small className="wrap">{span.reason}</small>}
+        </div>
         <div className="span-track" aria-label={`开始于 ${duration(offset(span.created_at))}`}>
-          <i className={span.type === "模型" ? "model-span" : ""} style={{ left: `${left}%`, width: `${width}%` }} />
+          <i className={span.kind === "model" ? "model-span" : ""} style={{ left: `${left}%`, width: `${width}%` }} />
         </div>
         <div className="span-info"><Status value={span.status} /><span>{duration(span.latency_ms)}</span>
           {(span.error_code || span.meta) && <small className="wrap">{[span.error_code, span.meta].filter(Boolean).join(" · ")}</small>}

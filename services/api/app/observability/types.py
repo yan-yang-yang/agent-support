@@ -44,6 +44,7 @@ class ToolSpan:
     latency_ms: int | None
     created_at: datetime
     completed_at: datetime | None
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,10 +63,18 @@ class ModelSpan:
 
 
 @dataclass(frozen=True, slots=True)
+class TraceDecision:
+    outcome: str
+    reason: str
+    planning_rounds: int
+
+
+@dataclass(frozen=True, slots=True)
 class TraceDetail:
     trace: TurnTrace
     tool_spans: tuple[ToolSpan, ...]
     model_spans: tuple[ModelSpan, ...]
+    decision: TraceDecision | None = None
 
 
 @dataclass(frozen=True, slots=True)

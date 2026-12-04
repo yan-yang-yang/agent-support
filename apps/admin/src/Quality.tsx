@@ -2,7 +2,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react"
 import { Fragment, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 import { useAdminData, type EvalDetail, type EvalRun } from "./api"
-import { Card, Empty, PanelHeading, RequestStatus, Status, Table, dateTime, duration, integer, percent, scenarioName } from "./components"
+import { Card, Empty, PanelHeading, RequestStatus, Status, Table, dateTime, decisionName, duration, integer, percent, scenarioName } from "./components"
 
 const stageLabels = {
   agent: "Agent 路由与工具",
@@ -110,8 +110,15 @@ function ReplyEvidence({ reply }: { reply: NonNullable<EvalDetail["results"][num
       {detail ? <>
         <p className="mono mt-2 wrap">{detail.trace.id}</p>
         <p className="mt-1"><Status value={detail.trace.status} /> · {duration(detail.trace.duration_ms)}</p>
+        {detail.decision && <div className="mt-2">
+          <p>{decisionName(detail.decision.outcome)} · 模型规划 {integer(detail.decision.planning_rounds)} 轮</p>
+          <p className="mt-1 wrap">{detail.decision.reason}</p>
+        </div>}
         <ul className="mt-2 space-y-1">
-          {detail.tool_spans.map((span) => <li key={span.id}>{span.name} · <Status value={span.status} /></li>)}
+          {detail.tool_spans.map((span) => <li key={span.id}>
+            {span.name} · <Status value={span.status} />
+            {span.reason && <small className="wrap">{span.reason}</small>}
+          </li>)}
           {detail.model_spans.map((span) => <li key={span.id}>
             {span.model} · <Status value={span.status} /> · {integer(span.total_tokens)} Token
           </li>)}

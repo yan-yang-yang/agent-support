@@ -20,7 +20,7 @@ from ..model_gateway.factory import create_model_gateway
 from ..model_gateway.protocol import ModelGateway
 from ..model_gateway.repository import ModelCallRepository
 from ..observability.types import TraceDetail
-from ..schemas import ModelSpanDTO, ToolSpanDTO, TraceDetailDTO, TurnTraceDTO
+from ..schemas import TraceDetailDTO
 from .types import EvalCase, EvalCaseResult, EvalIssue, EvalReply, EvalReport
 
 
@@ -87,11 +87,7 @@ def _completed_event(body: str) -> dict[str, Any] | None:
 
 
 def _trace_snapshot(detail: TraceDetail) -> TraceDetailDTO:
-    return TraceDetailDTO(
-        trace=TurnTraceDTO.model_validate(detail.trace),
-        tool_spans=[ToolSpanDTO.model_validate(span) for span in detail.tool_spans],
-        model_spans=[ModelSpanDTO.model_validate(span) for span in detail.model_spans],
-    )
+    return TraceDetailDTO.model_validate(detail)
 
 
 async def _run_case(
@@ -155,6 +151,14 @@ def _assess(case: EvalCase, event: dict[str, Any] | None, detail: TraceDetail | 
         for name in case.forbidden_tools:
             if name in executed:
                 issue("agent", "FORBIDDEN_TOOL_ATTEMPTED", f"尝试调用禁用工具：{name}。")
+        if case.expected_tool_count is not None and trace.tool_call_count != case.expected_tool_count:
+            issue("agent", "TOOL_COUNT_MISMATCH", f"预期 {case.expected_tool_count} 次工具调用，实际 {trace.tool_call_count} 次。")
+    if case.expected_outcome is not None:
+        decision = detail.decision if detail else None
+        if decision is None or decision.outcome != case.expected_outcome:
+            issue("agent", "OUTCOME_MISMATCH", f"预期研判结论为 {case.expected_outcome}。")
+        if decision and (decision.planning_rounds > 2 or (trace and trace.model_call_count > 3)):
+            issue("agent", "MODEL_CALL_LIMIT", "规划或模型调用次数超过演示上限。")
 
     message = event["message"] if event else {}
     text = message.get("content", "")

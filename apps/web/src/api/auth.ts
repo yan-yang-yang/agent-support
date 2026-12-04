@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "@/api/config"
+import { DEMO_SCENARIOS } from "@/lib/demoScenarios"
 
 const DEMO_CLIENT_ID_KEY = "agent-support.demo-client-id"
 const DEMO_PROFILES = new Set([
@@ -6,6 +7,7 @@ const DEMO_PROFILES = new Set([
   "demo-return-user",
   "demo-billing-user",
   "demo-nearby-user",
+  ...DEMO_SCENARIOS.map(({ profile }) => profile),
 ])
 
 export interface AuthUser {

@@ -54,8 +54,9 @@ interface Span {
 
 export interface TraceDetail {
   trace: Trace
-  tool_spans: (Span & { name: string; retryable: boolean })[]
+  tool_spans: (Span & { name: string; retryable: boolean; reason?: string | null })[]
   model_spans: (Span & { provider: string; model: string; total_tokens: number })[]
+  decision?: { outcome: string; reason: string; planning_rounds: number } | null
 }
 
 export interface EvalRun {

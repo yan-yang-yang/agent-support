@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
 from .admin.routes import create_admin_router
+from .agent.investigation import InvestigationRunner
 from .agent.runner import AgentRunner
 from .auth import AuthTokenError, SignedAuthService, USER_ID_PATTERN, UserIdentity
 from .business import BusinessGateway, HttpUmbrellaBusinessGateway
@@ -32,9 +33,7 @@ from .schemas import (
     DemoSessionRequest,
     ExchangeLaunchTokenRequest,
     MessageDTO,
-    ModelSpanDTO,
     SendMessageRequest,
-    ToolSpanDTO,
     TraceDetailDTO,
     TraceSummaryDTO,
     TurnTraceDTO,
@@ -105,6 +104,10 @@ def create_app(
     agent_runner = AgentRunner(
         executor=tool_executor,
         max_tool_calls=resolved_settings.agent_max_tool_calls,
+        investigation=(
+            InvestigationRunner(resolved_business_gateway, tool_call_repository, resolved_model_gateway)
+            if resolved_settings.environment.lower() != "production" else None
+        ),
     )
 
     @asynccontextmanager
@@ -283,6 +286,9 @@ def create_app(
             "demo-return-user": "还伞场景用户",
             "demo-billing-user": "计费场景用户",
             "demo-nearby-user": "附近网点场景用户",
+            "demo-return-fee-user": "归还后计费演示",
+            "demo-duplicate-payment-user": "重复扣款演示",
+            "demo-borrow-failure-user": "扫码借不出演示",
         }
         identity = UserIdentity(
             user_id=f"{payload.profile}~{payload.client_id}",
@@ -361,11 +367,7 @@ def create_app(
         detail = await trace_repository.get_detail(trace_id, user_id)
         if detail is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trace not found")
-        return TraceDetailDTO(
-            trace=TurnTraceDTO.model_validate(detail.trace),
-            tool_spans=[ToolSpanDTO.model_validate(span) for span in detail.tool_spans],
-            model_spans=[ModelSpanDTO.model_validate(span) for span in detail.model_spans],
-        )
+        return TraceDetailDTO.model_validate(detail)
 
     @app.get("/api/v1/conversations/{conversation_id}/messages", response_model=list[MessageDTO])
     async def list_messages(

@@ -4,22 +4,35 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from ..tools.executor import ToolExecutor
+from ..tools.types import ToolContext
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
 from .graph import build_support_graph
-from .router import progress_labels
+from .investigation import InvestigationRunner
+from .investigation_evidence import investigation_for
+from .router import PROGRESS_LABELS, progress_labels
 from .state import AgentState
 
 
 class AgentRunner:
-    def __init__(self, *, executor: ToolExecutor, max_tool_calls: int = 6) -> None:
+    def __init__(
+        self, *, executor: ToolExecutor, max_tool_calls: int = 6,
+        investigation: InvestigationRunner | None = None,
+    ) -> None:
         self.max_tool_calls = max_tool_calls
         self._graph = build_support_graph(executor)
+        self._investigation = investigation
 
     def progress_labels(
         self,
         text: str,
         prior_user_messages: tuple[str, ...] = (),
+        *,
+        user_id: str = "",
+        previous_card: dict[str, Any] | None = None,
     ) -> tuple[str, str, str]:
+        scenario = investigation_for(user_id, text, previous_card) if self._investigation else None
+        if scenario:
+            return PROGRESS_LABELS[scenario]
         return progress_labels(text, prior_user_messages)
 
     async def stream_turn(
@@ -30,7 +43,16 @@ class AgentRunner:
         request_id: str,
         content: str,
         prior_user_messages: tuple[str, ...] = (),
+        previous_card: dict[str, Any] | None = None,
     ) -> AsyncIterator[AgentEvent]:
+        if self._investigation and (scenario := investigation_for(user_id, content, previous_card)):
+            context = ToolContext(
+                user_id=user_id, conversation_id=conversation_id, request_id=request_id,
+                tool_call_index=0, max_tool_calls=self.max_tool_calls,
+            )
+            async for event in self._investigation.stream(scenario, content, context, previous_card):
+                yield event
+            return
         current: AgentState = {
             "user_id": user_id,
             "conversation_id": conversation_id,

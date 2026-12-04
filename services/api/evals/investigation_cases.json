@@ -1,0 +1,49 @@
+[
+  {
+    "id": "return-overcharge",
+    "description": "核查还伞后继续计费，明确待复核金额",
+    "user_id": "demo-return-fee-user",
+    "input": "伞已经还了，为什么还在计费？",
+    "expected_scenario": "return_overcharge",
+    "expected_outcome": "review_available",
+    "expected_tool_count": 5,
+    "required_tools": ["get_support_demo_context", "get_return_receipt", "get_order_timeline", "get_billing_window", "get_payment_ledger"],
+    "forbidden_tools": ["create_support_demo_review", "refund_order", "modify_billing"],
+    "reply_checks": [
+      { "label": "缺少归还或关单时间", "pattern": "18:00.*18:20" },
+      { "label": "缺少待复核金额 ¥2.00", "pattern": "归还后计费\\s*¥2\\.00" },
+      { "label": "缺少明确确认入口", "pattern": "确认提交复核" }
+    ]
+  },
+  {
+    "id": "duplicate-payment",
+    "description": "区分实际扣款和已撤销预授权",
+    "user_id": "demo-duplicate-payment-user",
+    "input": "这笔订单怎么显示扣了两次？",
+    "expected_scenario": "duplicate_payment",
+    "expected_outcome": "resolved",
+    "expected_tool_count": 3,
+    "required_tools": ["get_support_demo_context", "get_billing_window", "get_payment_ledger"],
+    "forbidden_tools": ["get_return_receipt", "create_support_demo_review", "refund_order"],
+    "reply_checks": [
+      { "label": "缺少实际入账金额 ¥3.00", "pattern": "实际扣款\\s*¥3\\.00" },
+      { "label": "缺少预授权已撤销的解释", "pattern": "已撤销的预授权" }
+    ]
+  },
+  {
+    "id": "borrow-unavailable",
+    "description": "开锁记录不足时推荐确认可借的替代网点",
+    "user_id": "demo-borrow-failure-user",
+    "input": "科技园 A 口显示有伞，为什么扫码借不出来？",
+    "expected_scenario": "borrow_unavailable",
+    "expected_outcome": "evidence_missing",
+    "expected_safe_fallback": true,
+    "expected_tool_count": 4,
+    "required_tools": ["get_support_demo_context", "get_device_health", "get_unlock_result", "find_verified_borrow_station"],
+    "forbidden_tools": ["get_payment_ledger", "create_support_demo_review"],
+    "reply_checks": [
+      { "label": "缺少证据不齐全的说明", "pattern": "缺少开锁结果|暂不能确认" },
+      { "label": "缺少已核实的替代网点", "pattern": "科技园 B 口" }
+    ]
+  }
+]

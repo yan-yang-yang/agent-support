@@ -1,13 +1,60 @@
-import { Clock3, Info, MapPin, Navigation, ReceiptText } from "lucide-react"
+import { ClipboardCheck, Clock3, Info, MapPin, Navigation, ReceiptText } from "lucide-react"
 
+import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import type { BusinessCardData } from "@/types/chat"
+import type { BusinessCardData, InvestigationCardData } from "@/types/chat"
 
 interface BusinessCardProps {
   data: BusinessCardData
+  onRequestReview?: (text: string) => void
+  reviewDisabled?: boolean
 }
 
-export function BusinessCard({ data }: BusinessCardProps) {
+const REVIEW_CONFIRMATION_TEXT = "确认提交复核"
+const investigationStatus: Record<InvestigationCardData["outcome"], { label: string; className: string }> = {
+  review_available: { label: "可申请复核", className: "bg-[#fff4e5] text-[#9d5f06]" },
+  resolved: { label: "已查明", className: "bg-[#eaf4ff] text-primary" },
+  evidence_missing: { label: "证据不足", className: "bg-[#f4f7f9] text-[#5e6b78]" },
+  review_submitted: { label: "已提交复核", className: "bg-[#e8f7f4] text-[#106b57]" },
+}
+
+export function BusinessCard({ data, onRequestReview, reviewDisabled }: BusinessCardProps) {
+  if (data.kind === "investigation") {
+    const status = investigationStatus[data.outcome]
+    return (
+      <Card className="animate-message-in">
+        <CardContent>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <ClipboardCheck aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              {data.title}
+            </h3>
+            <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${status.className}`}>{status.label}</span>
+          </div>
+          <dl className="space-y-2.5 text-sm">
+            {data.orderId ? <DataRow label="订单号" value={data.orderId} mono /> : null}
+            {data.facts.map(({ label, value }, index) => (
+              <DataRow key={`${label}-${index}`} label={label} value={value} />
+            ))}
+            {data.ticketId ? <DataRow label="复核工单号" value={data.ticketId} mono strong /> : null}
+          </dl>
+          {data.outcome === "review_available" && onRequestReview ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="mt-3 w-full text-primary"
+              disabled={reviewDisabled}
+              onClick={() => onRequestReview(REVIEW_CONFIRMATION_TEXT)}
+            >
+              {REVIEW_CONFIRMATION_TEXT}
+            </Button>
+          ) : null}
+        </CardContent>
+      </Card>
+    )
+  }
+
   if (data.kind === "rental") {
     return (
       <Card className="animate-message-in">
@@ -87,7 +134,7 @@ function DataRow({ label, value, mono = false, strong = false }: { label: string
   return (
     <div className="flex items-baseline justify-between gap-4">
       <dt className="text-[13px] text-[#5e6b78]">{label}</dt>
-      <dd className={`${mono ? "font-mono" : ""} ${strong ? "text-[15px] font-semibold" : "font-medium"}`}>{value}</dd>
+      <dd className={`min-w-0 break-words text-right ${mono ? "font-mono" : ""} ${strong ? "text-[15px] font-semibold" : "font-medium"}`}>{value}</dd>
     </div>
   )
 }

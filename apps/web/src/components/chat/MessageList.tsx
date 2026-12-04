@@ -6,11 +6,14 @@ import type { ChatMessage } from "@/types/chat"
 
 interface MessageListProps {
   messages: ChatMessage[]
+  onRequestReview: (text: string) => void
+  reviewDisabled: boolean
 }
 
-export function MessageList({ messages }: MessageListProps) {
+export function MessageList({ messages, onRequestReview, reviewDisabled }: MessageListProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)
+  const reviewMessageId = latestReviewCandidate(messages)
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -50,7 +53,13 @@ export function MessageList({ messages }: MessageListProps) {
                   <TypingDot delay="240ms" />
                 </div>
               )}
-              {message.card ? <BusinessCard data={message.card} /> : null}
+              {message.card ? (
+                <BusinessCard
+                  data={message.card}
+                  onRequestReview={message.id === reviewMessageId ? onRequestReview : undefined}
+                  reviewDisabled={reviewDisabled}
+                />
+              ) : null}
               {!message.streaming && message.content ? (
                 <span className="sr-only" role="status" aria-live="polite">
                   AI 回复已完成
@@ -62,6 +71,18 @@ export function MessageList({ messages }: MessageListProps) {
       </div>
     </div>
   )
+}
+
+function latestReviewCandidate(messages: ChatMessage[]) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (message.role === "assistant") {
+      if (message.id.startsWith("assistant-")) continue
+      return message.id
+    }
+    if (message.content.trim().replace(/[。.!！]+$/, "").trim() !== "确认提交复核") return undefined
+  }
+  return undefined
 }
 
 function TypingDot({ delay }: { delay: string }) {

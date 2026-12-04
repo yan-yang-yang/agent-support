@@ -2,17 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import unicodedata
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import uuid4
 
 from .agent.events import AgentCompletedEvent, ToolCompletedEvent, ToolStartedEvent
+from .agent.investigation_evidence import confirm_requested, investigation_for
 from .agent.runner import AgentRunner
 from .memory.service import MemoryService
 from .model_gateway.protocol import ModelGateway, ModelGatewayError
 from .model_gateway.types import VERIFIED_RESPONSE_MARKER, ModelMessage, ModelRequest, TextDelta
 from .observability.service import TraceService, TraceSession
 from .repository import SQLiteConversationRepository
+from .schemas import MessageDTO
 
 
 def progress_steps(labels: tuple[str, str, str], active_index: int) -> list[dict[str, str]]:
@@ -117,6 +120,10 @@ async def _stream_support_reply(
         for message in memory_context.recent_messages
         if message.role == "user"
     )
+    latest = memory_context.recent_messages[-1] if memory_context.recent_messages else None
+    previous_card = latest.card if latest and latest.role == "assistant" else None
+    if confirm_requested(content) and investigation_for(user_id, content) == "return_overcharge":
+        previous_card = _prior_review_card(await repository.list_messages(conversation_id, user_id), user_message.id)
     trace_session.recent_message_count = len(memory_context.recent_messages)
     trace_session.summary_used = memory_context.summary is not None
     trace_session.long_term_memory_count = len(memory_context.long_term_memories)
@@ -130,7 +137,9 @@ async def _stream_support_reply(
             "message": user_message.model_dump(mode="json"),
         },
     )
-    labels = agent_runner.progress_labels(content, prior_user_messages)
+    labels = agent_runner.progress_labels(
+        content, prior_user_messages, user_id=user_id, previous_card=previous_card,
+    )
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 0)})
 
     await asyncio.sleep(0.28)
@@ -143,6 +152,7 @@ async def _stream_support_reply(
         request_id=request_id,
         content=content,
         prior_user_messages=prior_user_messages,
+        previous_card=previous_card,
     ):
         if isinstance(agent_event, ToolStartedEvent):
             yield encode_sse("tool.started", {"name": agent_event.name})
@@ -161,6 +171,7 @@ async def _stream_support_reply(
             trace_session.scenario = agent_result.scenario
             trace_session.safe_fallback = agent_result.safe_fallback
             trace_session.error_code = agent_result.error_code
+            trace_session.decision = agent_result.decision
 
     if agent_result is None:
         raise RuntimeError("Agent graph completed without a result")
@@ -168,22 +179,24 @@ async def _stream_support_reply(
     await asyncio.sleep(0.42)
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 2)})
 
-    verified_response = memory_service.personalize(
-        agent_result.verified_response,
-        memory_context,
+    guarded_reply = agent_result.decision is not None
+    verified_response = (
+        agent_result.verified_response if guarded_reply
+        else memory_service.personalize(agent_result.verified_response, memory_context)
+    )
+    system_prompt = (
+        "你是公共雨伞客服。输出核验答复，允许调整换行，但请保留原有事实、金额、时间、结论和操作状态。"
+        if guarded_reply else
+        "你是公共雨伞客服。只允许使用已核验业务信息回答，不得编造订单、金额、"
+        "网点库存或处理结果；不要承诺退款，不要声称已完成未执行的操作。"
+        "可以按照系统上下文中保存的称呼、语言和回复风格调整表达。"
     )
     model_request = ModelRequest(
         request_id=request_id,
         conversation_id=conversation_id,
+        max_retries=0 if guarded_reply else None,
         messages=[
-            ModelMessage(
-                role="system",
-                content=(
-                    "你是公共雨伞客服。只允许使用已核验业务信息回答，不得编造订单、金额、"
-                    "网点库存或处理结果；不要承诺退款，不要声称已完成未执行的操作。"
-                    "可以按照系统上下文中保存的称呼、语言和回复风格调整表达。"
-                ),
-            ),
+            ModelMessage(role="system", content=system_prompt),
             memory_service.context_system_message(memory_context),
             *memory_service.recent_model_messages(memory_context),
             ModelMessage(
@@ -201,25 +214,35 @@ async def _stream_support_reply(
         async for model_event in model_gateway.stream_chat(model_request):
             if isinstance(model_event, TextDelta) and model_event.delta:
                 response_parts.append(model_event.delta)
-                yield encode_sse("assistant.delta", {"delta": model_event.delta})
+                if not guarded_reply:
+                    yield encode_sse("assistant.delta", {"delta": model_event.delta})
     except ModelGatewayError as error:
         model_fallback_reason = error.safe_code
-        separator = "\n\n" if response_parts else ""
-        fallback = f"{separator}{verified_response}"
-        for character in fallback:
-            punctuation_pause = 0.055 if character in "，。；！" else 0
-            await asyncio.sleep(character_delay + punctuation_pause)
-            response_parts.append(character)
-            yield encode_sse("assistant.delta", {"delta": character})
+        if not guarded_reply:
+            separator = "\n\n" if response_parts else ""
+            fallback = f"{separator}{verified_response}"
+            for character in fallback:
+                punctuation_pause = 0.055 if character in "，。；！" else 0
+                await asyncio.sleep(character_delay + punctuation_pause)
+                response_parts.append(character)
+                yield encode_sse("assistant.delta", {"delta": character})
 
     assistant_response = "".join(response_parts).strip()
-    if not assistant_response:
+    if guarded_reply:
+        if model_fallback_reason or _reply_facts(assistant_response) != _reply_facts(verified_response):
+            model_fallback_reason = model_fallback_reason or (
+                "VERIFIED_REPLY_FALLBACK" if assistant_response else "MODEL_NO_TEXT_OUTPUT"
+            )
+            assistant_response = verified_response
+        for offset in range(0, len(assistant_response), 8):
+            yield encode_sse("assistant.delta", {"delta": assistant_response[offset:offset + 8]})
+    elif not assistant_response:
         model_fallback_reason = model_fallback_reason or "MODEL_NO_TEXT_OUTPUT"
         assistant_response = verified_response
         for character in assistant_response:
             yield encode_sse("assistant.delta", {"delta": character})
 
-    if agent_result.card is not None:
+    if agent_result.card is not None and not guarded_reply:
         yield encode_sse("business_card", {"card": agent_result.card})
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 3)})
 
@@ -236,6 +259,8 @@ async def _stream_support_reply(
         user_id=user_id,
         conversation_id=conversation_id,
     )
+    if agent_result.card is not None and guarded_reply:
+        yield encode_sse("business_card", {"card": agent_result.card})
     yield encode_sse(
         "assistant.completed",
         {
@@ -245,3 +270,20 @@ async def _stream_support_reply(
             "message": assistant_message.model_dump(mode="json"),
         },
     )
+
+
+def _reply_facts(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value)
+    return "".join(char for char in normalized if not char.isspace() and char not in "*\x60")
+
+
+def _prior_review_card(messages: list[MessageDTO], current_user_message_id: str) -> dict[str, Any] | None:
+    current = next((index for index, item in enumerate(messages) if item.id == current_user_message_id), None)
+    if current is None:
+        return None
+    for message in reversed(messages[:current]):
+        if message.role == "assistant":
+            return message.card
+        if not confirm_requested(message.content):
+            break
+    return None

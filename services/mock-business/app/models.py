@@ -71,3 +71,23 @@ class SupportTicket(BaseModel):
     summary: str
     status: Literal["open", "processing", "resolved"]
     created_at: datetime
+
+
+class SupportDemoContext(BaseModel):
+    scenario: Literal["return_overcharge", "duplicate_payment", "borrow_unavailable"]
+    subject_id: str
+    station_name: str
+
+
+class SupportDemoProfile(BaseModel):
+    context: SupportDemoContext
+    evidence: dict[str, dict[str, object]]
+
+
+class SupportDemoReviewCreate(BaseModel):
+    subject_id: str
+
+
+class SupportDemoReview(BaseModel):
+    id: str
+    status: str

@@ -2,6 +2,7 @@ import { useState } from "react"
 import { LoaderCircle } from "lucide-react"
 
 import { useSupportChat } from "@/hooks/useSupportChat"
+import { DEMO_SCENARIOS } from "@/lib/demoScenarios"
 
 import { ChatComposer } from "./ChatComposer"
 import { ConversationHistorySheet } from "./ConversationHistorySheet"
@@ -25,6 +26,8 @@ export function ChatScreen() {
     newConversation,
   } = useSupportChat()
   const hasMessages = messages.length > 0
+  const activeProfile = currentUser?.user_id.split("~", 1)[0]
+  const demoScenario = DEMO_SCENARIOS.find(({ profile }) => profile === activeProfile)
 
   return (
     <div className="app-backdrop flex min-h-[100dvh] items-center justify-center sm:p-5">
@@ -32,6 +35,7 @@ export function ChatScreen() {
         <ServiceHeader
           disabled={isStreaming || isLoading}
           userName={currentUser?.display_name}
+          activeProfile={activeProfile}
           onOpenHistory={() => setHistoryOpen(true)}
         />
 
@@ -41,10 +45,18 @@ export function ChatScreen() {
             正在加载会话
           </div>
         ) : hasMessages ? (
-          <MessageList messages={messages} />
+          <MessageList
+            messages={messages}
+            onRequestReview={sendMessage}
+            reviewDisabled={isStreaming || !activeConversationId}
+          />
         ) : (
           <div className="chat-scroll flex-1 overflow-y-auto px-4 pb-[108px] pt-6">
-            <QuickActions disabled={isStreaming || !activeConversationId} onSelect={sendMessage} />
+            <QuickActions
+              disabled={isStreaming || !activeConversationId}
+              demoScenario={demoScenario}
+              onSelect={sendMessage}
+            />
             {error ? <ErrorHint message={error} /> : <DemoHint />}
           </div>
         )}

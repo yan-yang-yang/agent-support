@@ -7,6 +7,9 @@ Scenario = Literal[
     "return_failure",
     "billing_dispute",
     "nearby_station",
+    "return_overcharge",
+    "duplicate_payment",
+    "borrow_unavailable",
     "profile_update",
     "unknown",
 ]

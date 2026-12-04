@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import aiosqlite
 
-from .types import ModelSpan, ToolSpan, TraceDetail, TraceStatus, TraceSummary, TurnTrace
+from .types import ModelSpan, ToolSpan, TraceDecision, TraceDetail, TraceStatus, TraceSummary, TurnTrace
 
 
 class TraceRepository:
@@ -55,6 +55,16 @@ class TraceRepository:
             await database.execute(
                 "CREATE INDEX IF NOT EXISTS idx_turn_traces_created "
                 "ON turn_traces(created_at DESC, id DESC)"
+            )
+            await database.execute(
+                """
+                CREATE TABLE IF NOT EXISTS trace_decisions (
+                    trace_id TEXT PRIMARY KEY REFERENCES turn_traces(id),
+                    outcome TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    planning_rounds INTEGER NOT NULL
+                )
+                """
             )
             await database.commit()
 
@@ -122,6 +132,7 @@ class TraceRepository:
         recent_message_count: int,
         summary_used: bool,
         long_term_memory_count: int,
+        decision: TraceDecision | None = None,
     ) -> None:
         completed_at = datetime.now(UTC)
         async with aiosqlite.connect(self.database_path) as database:
@@ -191,6 +202,18 @@ class TraceRepository:
                     trace_id,
                 ),
             )
+            if decision is not None:
+                await database.execute(
+                    """
+                    INSERT INTO trace_decisions (trace_id, outcome, reason, planning_rounds)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(trace_id) DO UPDATE SET
+                        outcome = excluded.outcome,
+                        reason = excluded.reason,
+                        planning_rounds = excluded.planning_rounds
+                    """,
+                    (trace_id, decision.outcome, decision.reason, decision.planning_rounds),
+                )
             await database.commit()
 
     async def list_traces(self, user_id: str, limit: int = 20) -> list[TurnTrace]:
@@ -212,7 +235,12 @@ class TraceRepository:
         async with aiosqlite.connect(self.database_path) as database:
             database.row_factory = aiosqlite.Row
             cursor = await database.execute(
-                "SELECT * FROM turn_traces WHERE id = ? AND user_id = ?",
+                """
+                SELECT t.*, d.outcome, d.reason, d.planning_rounds
+                FROM turn_traces AS t
+                LEFT JOIN trace_decisions AS d ON d.trace_id = t.id
+                WHERE t.id = ? AND t.user_id = ?
+                """,
                 (trace_id, user_id),
             )
             row = await cursor.fetchone()
@@ -222,7 +250,12 @@ class TraceRepository:
             tool_cursor = await database.execute(
                 """
                 SELECT id, tool_name, status, error_code, retryable,
-                       latency_ms, created_at, completed_at
+                       latency_ms, created_at, completed_at,
+                       CASE WHEN json_valid(arguments_json) THEN
+                           CASE WHEN json_type(arguments_json, '$._decision_reason') = 'text'
+                               THEN json_extract(arguments_json, '$._decision_reason')
+                           END
+                       END AS reason
                 FROM tool_calls
                 WHERE request_id = ? AND conversation_id = ? AND user_id = ?
                 ORDER BY created_at ASC
@@ -245,6 +278,8 @@ class TraceRepository:
             trace=trace,
             tool_spans=tuple(self._tool_span_from_row(row) for row in tool_rows),
             model_spans=tuple(self._model_span_from_row(row) for row in model_rows),
+            decision=TraceDecision(row["outcome"], row["reason"], row["planning_rounds"])
+            if row["outcome"] is not None else None,
         )
 
     async def summary(self, user_id: str) -> TraceSummary:
@@ -324,6 +359,7 @@ class TraceRepository:
             latency_ms=row["latency_ms"],
             created_at=datetime.fromisoformat(row["created_at"]),
             completed_at=datetime.fromisoformat(row["completed_at"]) if row["completed_at"] else None,
+            reason=row["reason"],
         )
 
     @staticmethod
