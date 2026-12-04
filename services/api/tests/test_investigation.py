@@ -60,6 +60,9 @@ class DemoBusiness:
         self.reviews.append((user_id, subject_id))
         return {"id": "TKT-DEMO-1", "status": "open"}
 
+    async def list_recent_orders(self, user_id, limit):
+        return []
+
 
 def authenticate(client, profile):
     response = client.post("/api/v1/auth/demo-session", json={"client_id": "dev-browser-123", "profile": profile})
@@ -128,6 +131,27 @@ def test_review_requires_current_owned_conversation_and_explicit_confirmation(tm
         two, _ = turn(client, another, "确认提交复核", "confirmation-retry")
     assert one["card"]["ticketId"] == two["card"]["ticketId"] == "TKT-DEMO-1"
     assert len(business.reviews) == 1
+
+
+def test_borrow_demo_matches_colloquial_scan_failure_to_owned_scan(tmp_path):
+    business = DemoBusiness()
+    app = create_app(Settings(database_path=tmp_path / "demo.db", auth_required=True), business_gateway=business)
+    with TestClient(app) as client:
+        authenticate(client, "demo-borrow-failure-user")
+        message, trace = turn(client, open_conversation(client), "我这边有一个桶扫码失败了", "demo-scan-failure")
+    assert trace["trace"]["tool_call_count"] == 4
+    assert "科技园 A 口" in message["content"]
+
+
+def test_order_demo_does_not_use_payment_evidence_when_explicit_order_disagrees(tmp_path):
+    business = DemoBusiness()
+    app = create_app(Settings(database_path=tmp_path / "demo.db", auth_required=True), business_gateway=business)
+    with TestClient(app) as client:
+        authenticate(client, "demo-duplicate-payment-user")
+        message, trace = turn(client, open_conversation(client), "订单 OTHER-104 扣了两次", "demo-wrong-order")
+    assert business.reads == []
+    assert trace["decision"]["outcome"] == "needs_clarification"
+    assert "¥3.00" not in message["content"]
 
 
 def test_bounded_model_planning_cannot_use_ids_or_extra_tools(tmp_path):

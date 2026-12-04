@@ -26,6 +26,7 @@ class AgentState(TypedDict, total=False):
     request_id: str
     user_message: str
     prior_user_messages: list[str]
+    previous_card: dict[str, Any] | None
     scenario: Scenario
     stage: Literal["classifying", "planning", "executing", "composing", "completed", "fallback"]
     planned_tool: PlannedTool | None

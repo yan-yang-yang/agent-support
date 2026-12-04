@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
+from unicodedata import normalize
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from .models import (
@@ -83,6 +84,20 @@ class SeedStore:
         if station is None:
             raise BusinessRecordNotFoundError(f"Station not found: {station_id}")
         return Station.model_validate(deepcopy(station))
+
+    def search_stations(self, query: str) -> list[Station]:
+        def compact(value: str) -> str:
+            return "".join(normalize("NFKC", value).casefold().split()).replace("出口", "口")
+
+        text = compact(query)
+        matched: dict[int, list[Station]] = {}
+        for raw in self._stations.values():
+            terms = (raw["id"], raw["name"], raw["address"], *raw.get("aliases", []))
+            aliases = [compact(str(term)) for term in terms]
+            score = max((len(alias) for alias in aliases if alias and alias in text), default=0)
+            if score:
+                matched.setdefault(score, []).append(Station.model_validate(raw))
+        return matched[max(matched)] if matched else []
 
     def find_nearby_stations(
         self,

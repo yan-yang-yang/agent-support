@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from .clarification import clarification_card, select_order
+from .planner import borrow_candidates
 from .state import AgentState
 
 
@@ -13,6 +15,8 @@ def compose_result(state: AgentState) -> tuple[str, dict[str, Any] | None]:
         return _compose_billing(state)
     if state["scenario"] == "nearby_station":
         return _compose_nearby(state)
+    if state["scenario"] == "borrow_unavailable":
+        return _compose_borrow(state)
     if state["scenario"] == "profile_update":
         return (
             "好的，我已保存你明确提供的称呼或客服偏好，后续会话会继续使用。"
@@ -57,10 +61,20 @@ def _compose_return(state: AgentState) -> tuple[str, dict[str, Any] | None]:
 
 def _compose_billing(state: AgentState) -> tuple[str, dict[str, Any] | None]:
     orders = _data(state, "list_recent_orders") or []
-    if not orders:
-        return "我查询了当前用户，暂时没有找到可以核对的最近订单。请补充大致借伞时间。", None
-    order = orders[0]
-    billing = _data(state, "get_order_billing") or {"items": [], "total_amount": 0}
+    candidates, can_select = select_order(state, orders)
+    billing = _data(state, "get_order_billing")
+    if not billing:
+        choices = candidates if can_select and candidates else []
+        if len(choices) > 1:
+            options = "\n".join(
+                f"{index}. {order['id']} · {_display_time(order['started_at']) if order.get('started_at') else '借伞时间暂无'}"
+                for index, order in enumerate(choices, start=1)
+            )
+            reply = f"我查到你有几笔可能相关的订单，请问是哪一笔？可以回复序号、订单号或大致借伞时间。\n{options}"
+        else:
+            reply = "暂时没能定位你说的那笔订单。可以发一下订单号，或告诉我大概是哪天几点借的伞吗？"
+        return reply, clarification_card("billing_dispute", choices)
+    order = candidates[0]
     amounts = {item["code"]: float(item["amount"]) for item in billing["items"]}
     ticket = _data(state, "create_support_ticket")
     ticket_text = f" 已创建工单 {ticket['id']}，业务人员会继续复核。" if ticket else ""
@@ -89,7 +103,32 @@ def _compose_nearby(state: AgentState) -> tuple[str, dict[str, Any] | None]:
         f"我通过网点工具找到了 {len(visible)} 个可以正常{purpose}的附近网点。"
         f"建议优先前往 {visible[0]['name']}；库存数据来自业务服务，可能实时变化。"
     )
-    return response, {
+    return response, _station_card(visible)
+
+
+def _compose_borrow(state: AgentState) -> tuple[str, dict[str, Any]]:
+    candidates = borrow_candidates(state)
+    if len(candidates) != 1:
+        if candidates:
+            options = "、".join(f"{index}. {station['name']}" for index, station in enumerate(candidates, start=1))
+            reply = f"我可以帮你查扫码借伞。找到几个可能的网点，{options}。是哪个网点的伞桶？"
+        else:
+            reply = "我来帮你查这个桶。它在哪个网点？发网点名、附近地标，或者桶身上的设备编号都可以。"
+        return reply, clarification_card("borrow_unavailable", candidates)
+
+    station = candidates[0]
+    nearby = [item for item in (_data(state, "find_nearby_stations") or [])
+              if item["id"] != station["id"] and item["online"] and item["available_umbrellas"] > 0][:3]
+    status = f"在线，库存显示可借 {station['available_umbrellas']} 把" if station["online"] else "显示离线"
+    reply = f"查到 {station['name']} 当前{status}。目前还没有足够的信息确认这次扫码的开锁结果。"
+    if nearby:
+        reply += f"如果现在需要用伞，可以先去 {nearby[0]['name']}，库存显示可借 {nearby[0]['available_umbrellas']} 把。"
+    reply += "如果方便，请告诉我大概几点扫的码，以及页面上的报错提示。"
+    return reply, {**_station_card(nearby), "sourceStationId": station["id"]}
+
+
+def _station_card(stations: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
         "kind": "stations",
         "stations": [
             {
@@ -98,7 +137,7 @@ def _compose_nearby(state: AgentState) -> tuple[str, dict[str, Any] | None]:
                 "umbrellas": station["available_umbrellas"],
                 "docks": station["available_docks"],
             }
-            for station in visible
+            for station in stations
         ],
     }
 

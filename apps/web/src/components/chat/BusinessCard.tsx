@@ -19,6 +19,10 @@ const investigationStatus: Record<InvestigationCardData["outcome"], { label: str
 }
 
 export function BusinessCard({ data, onRequestReview, reviewDisabled }: BusinessCardProps) {
+  if (data.kind === "clarification" || (data.kind === "stations" && data.stations.length === 0)) {
+    return null
+  }
+
   if (data.kind === "investigation") {
     const status = investigationStatus[data.outcome]
     return (

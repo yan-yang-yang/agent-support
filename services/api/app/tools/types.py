@@ -11,6 +11,7 @@ ToolName: TypeAlias = Literal[
     "list_recent_orders",
     "get_order_billing",
     "get_station_status",
+    "search_stations",
     "find_nearby_stations",
     "create_support_ticket",
 ]
@@ -34,6 +35,10 @@ class GetOrderBillingArguments(StrictArguments):
 
 class GetStationStatusArguments(StrictArguments):
     station_id: str = Field(min_length=1, max_length=80)
+
+
+class SearchStationsArguments(StrictArguments):
+    query: str = Field(min_length=1, max_length=500)
 
 
 class FindNearbyStationsArguments(StrictArguments):
@@ -61,6 +66,7 @@ TOOL_ARGUMENT_MODELS: dict[str, type[StrictArguments]] = {
     "list_recent_orders": ListRecentOrdersArguments,
     "get_order_billing": GetOrderBillingArguments,
     "get_station_status": GetStationStatusArguments,
+    "search_stations": SearchStationsArguments,
     "find_nearby_stations": FindNearbyStationsArguments,
     "create_support_ticket": CreateSupportTicketArguments,
 }
@@ -79,6 +85,7 @@ class OrderRecord(BaseModel):
     status: str
     duration_minutes: int
     total_amount: float
+    started_at: str | None = None
 
 
 class BillingItemRecord(BaseModel):

@@ -43,7 +43,13 @@ export interface InvestigationCardData {
   ticketId?: string
 }
 
-export type BusinessCardData = ActiveRentalCardData | BillingCardData | StationCardData | InvestigationCardData
+export interface ClarificationCardData {
+  kind: "clarification"
+  case: "billing_dispute" | "borrow_unavailable"
+  candidateIds: string[]
+}
+
+export type BusinessCardData = ActiveRentalCardData | BillingCardData | StationCardData | InvestigationCardData | ClarificationCardData
 
 export interface ChatMessage {
   id: string

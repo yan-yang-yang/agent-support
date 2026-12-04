@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from ..observability.types import TraceDecision
 from ..tools.executor import ToolExecutor
 from ..tools.types import ToolContext
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
@@ -33,7 +34,7 @@ class AgentRunner:
         scenario = investigation_for(user_id, text, previous_card) if self._investigation else None
         if scenario:
             return PROGRESS_LABELS[scenario]
-        return progress_labels(text, prior_user_messages)
+        return progress_labels(text, prior_user_messages, previous_card)
 
     async def stream_turn(
         self,
@@ -45,26 +46,32 @@ class AgentRunner:
         prior_user_messages: tuple[str, ...] = (),
         previous_card: dict[str, Any] | None = None,
     ) -> AsyncIterator[AgentEvent]:
+        previous_tools: AgentResult | None = None
         if self._investigation and (scenario := investigation_for(user_id, content, previous_card)):
             context = ToolContext(
                 user_id=user_id, conversation_id=conversation_id, request_id=request_id,
                 tool_call_index=0, max_tool_calls=self.max_tool_calls,
             )
-            async for event in self._investigation.stream(scenario, content, context, previous_card):
+            async for event in self._investigation.stream(scenario, content, context, previous_card, prior_user_messages):
+                if isinstance(event, AgentCompletedEvent) and event.result.error_code == "SUBJECT_MISMATCH":
+                    previous_tools = event.result
+                    break
                 yield event
-            return
+            if previous_tools is None:
+                return
         current: AgentState = {
             "user_id": user_id,
             "conversation_id": conversation_id,
             "request_id": request_id,
             "user_message": content,
             "prior_user_messages": list(prior_user_messages),
+            "previous_card": previous_card,
             "scenario": "unknown",
             "stage": "classifying",
             "planned_tool": None,
-            "tool_results": [],
-            "executed_tools": [],
-            "tool_call_count": 0,
+            "tool_results": list(previous_tools.tool_results) if previous_tools else [],
+            "executed_tools": list(previous_tools.executed_tools) if previous_tools else [],
+            "tool_call_count": len(previous_tools.executed_tools) if previous_tools else 0,
             "max_tool_calls": self.max_tool_calls,
             "verified_response": "",
             "card": None,
@@ -92,15 +99,23 @@ class AgentRunner:
                         error_code=result.get("error_code"),
                     )
 
+        card = current.get("card")
+        decision = None
+        if card and card.get("kind") == "clarification":
+            reason = "当前订单线索未能唯一匹配" if card["case"] == "billing_dispute" else "当前网点线索未能唯一匹配"
+            decision = TraceDecision("needs_clarification", reason, 0)
+        elif current["scenario"] == "borrow_unavailable" and not current.get("safe_fallback"):
+            decision = TraceDecision("evidence_missing", "已定位网点，缺少本次扫码的开锁结果", 0)
         yield AgentCompletedEvent(
             AgentResult(
                 scenario=current["scenario"],
                 verified_response=current["verified_response"],
-                card=current.get("card"),
+                card=card,
                 executed_tools=tuple(current.get("executed_tools", [])),
                 tool_results=tuple(current.get("tool_results", [])),
                 safe_fallback=current.get("safe_fallback", False),
                 error_code=current.get("error_code"),
+                decision=decision,
             )
         )
 

@@ -73,6 +73,7 @@ const decisionNames = new Map([
   ["evidence_missing", "证据不足"],
   ["review_submitted", "已提交复核"],
   ["confirmation_required", "待用户确认"],
+  ["needs_clarification", "待补充信息"],
 ])
 
 export function decisionName(value: string) {

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .clarification import BORROW_REFERENCE, FOLLOW_UP, LOCATION_CUE, choice_id, select_order
 from .state import AgentState, PlannedTool
 
 
@@ -13,6 +14,8 @@ def next_tool(state: AgentState) -> PlannedTool | None:
         return _billing_tool(state)
     if scenario == "nearby_station":
         return _nearby_tool(state)
+    if scenario == "borrow_unavailable":
+        return _borrow_tool(state)
     return None
 
 
@@ -74,14 +77,15 @@ def _billing_tool(state: AgentState) -> PlannedTool | None:
     orders = _result(state, "list_recent_orders")
     if orders is None:
         return {"name": "list_recent_orders", "arguments": {"limit": 5}}
-    order_list = orders.get("data") or []
-    if not order_list:
+    candidates, can_select = select_order(state, orders.get("data") or [])
+    if not can_select or len(candidates) != 1:
         return None
+    order = candidates[0]
     billing = _result(state, "get_order_billing")
     if billing is None:
         return {
             "name": "get_order_billing",
-            "arguments": {"order_id": str(order_list[0]["id"])},
+            "arguments": {"order_id": order["id"]},
         }
     if _needs_ticket(state["user_message"], "billing_dispute") and _result(
         state, "create_support_ticket"
@@ -92,7 +96,7 @@ def _billing_tool(state: AgentState) -> PlannedTool | None:
                 "category": "billing_dispute",
                 "references": {
                     "rental_id": None,
-                    "order_id": order_list[0]["id"],
+                    "order_id": order["id"],
                     "station_id": None,
                 },
                 "summary": "用户对业务系统计费明细仍有异议，需要人工复核",
@@ -115,6 +119,42 @@ def _nearby_tool(state: AgentState) -> PlannedTool | None:
             "radius_m": 3000,
         },
     }
+
+
+def _borrow_tool(state: AgentState) -> PlannedTool | None:
+    text = state["user_message"]
+    previous_card = state.get("previous_card") or {}
+    station_id = choice_id(text, previous_card, "borrow_unavailable")
+    if not station_id and (FOLLOW_UP.search(text) or BORROW_REFERENCE.search(text)) and not LOCATION_CUE.search(text):
+        station_id = previous_card.get("sourceStationId")
+    if station_id and _result(state, "get_station_status") is None:
+        return {"name": "get_station_status", "arguments": {"station_id": station_id}}
+
+    if not station_id:
+        searches = [result for result in state["tool_results"] if result["name"] == "search_stations"]
+        if not searches:
+            return {"name": "search_stations", "arguments": {"query": text}}
+        prior_messages = state.get("prior_user_messages", [])
+        if len(searches) == 1 and not searches[0]["data"] and not LOCATION_CUE.search(text) and prior_messages:
+            previous = prior_messages[-1]
+            if previous != text and LOCATION_CUE.search(previous):
+                return {"name": "search_stations", "arguments": {"query": previous}}
+
+    candidates = borrow_candidates(state)
+    if len(candidates) != 1 or _result(state, "find_nearby_stations") is not None:
+        return None
+    station = candidates[0]
+    return {
+        "name": "find_nearby_stations",
+        "arguments": {"lat": station["lat"], "lng": station["lng"], "purpose": "borrow", "radius_m": 3000},
+    }
+
+
+def borrow_candidates(state: AgentState) -> list[dict[str, Any]]:
+    if status := _result(state, "get_station_status"):
+        return [status["data"]]
+    search = _result(state, "search_stations")
+    return search["data"] if search else []
 
 
 def _needs_ticket(text: str, scenario: str) -> bool:

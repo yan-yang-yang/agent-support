@@ -2,8 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal
+from unicodedata import normalize
 
 from pydantic import AwareDatetime, BaseModel, NonNegativeInt
+
+from .clarification import LOCATION_CUE, order_id_hints
+from .router import route_scenario
 
 
 Investigation = Literal["return_overcharge", "duplicate_payment", "borrow_unavailable"]
@@ -127,13 +131,32 @@ def investigation_for(user_id: str, text: str, previous_card: dict | None = None
         if any(word in compact for word in ("扣了两次", "扣了2次", "扣了两笔", "重复扣", "两笔扣款", "两次扣款")):
             return scenario
     elif scenario == "borrow_unavailable":
-        if any(word in compact for word in ("借不出", "借不了", "借伞失败", "不出伞", "没出伞", "不开锁")):
+        if route_scenario(text) == "borrow_unavailable":
             return scenario
     if scenario and previous_card and previous_card.get("case") == scenario and compact in {
         "还是不行", "那怎么办", "怎么处理", "请再查一下", "帮我再查一下",
     }:
         return scenario
     return None
+
+
+def matches_scope(scope: Scope, text: str, prior_user_messages: tuple[str, ...]) -> bool:
+    if scope.scenario != "borrow_unavailable":
+        order_ids = order_id_hints(text)
+        return not order_ids or order_ids == {scope.subject_id.upper()}
+
+    name = "".join(normalize("NFKC", scope.station_name).casefold().replace("站", "").split())
+    current = "".join(normalize("NFKC", text).casefold().replace("站", "").split())
+    previous = prior_user_messages[-1] if prior_user_messages else ""
+    # A location in this message takes precedence over the immediately preceding turn.
+    if name in current:
+        return True
+    if LOCATION_CUE.search(text) or (name.endswith("口") and len(name) > 2 and name[:-2] in current):
+        return False
+    if LOCATION_CUE.search(previous):
+        prior = "".join(normalize("NFKC", previous).casefold().replace("站", "").split())
+        return name in prior
+    return True
 
 
 def available_tools(scenario: Investigation, reads: dict[str, BaseModel | None]) -> list[str]:

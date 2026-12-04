@@ -143,6 +143,16 @@
       "currency": "CNY"
     },
     {
+      "id": "US202611150082",
+      "user_id": "demo-user",
+      "status": "completed",
+      "started_at": "2026-11-15T08:10:00+08:00",
+      "ended_at": "2026-11-15T08:30:00+08:00",
+      "duration_minutes": 20,
+      "total_amount": 2.0,
+      "currency": "CNY"
+    },
+    {
       "id": "US202611160083",
       "user_id": "demo-billing-user",
       "rental_id": null,
@@ -184,12 +194,20 @@
       ],
       "total_amount": 3.0,
       "rule_version": "umbrella-demo-2026-01"
+    },
+    {
+      "order_id": "US202611150082",
+      "currency": "CNY",
+      "items": [{"code": "base_fee", "label": "基础使用费", "amount": 2.0}],
+      "total_amount": 2.0,
+      "rule_version": "umbrella-demo-2026-01"
     }
   ],
   "stations": [
     {
       "id": "station-tech-a",
       "name": "地铁 1 号线科技园站 A 口",
+      "aliases": ["科技园站A口", "科技园A口", "科技园站", "科技园", "A口", "UMB-A001"],
       "address": "科技园路 1 号",
       "lat": 30.2741,
       "lng": 120.1551,
@@ -201,6 +219,7 @@
     {
       "id": "station-tech-b",
       "name": "科技园站 B 口",
+      "aliases": ["科技园B口", "科技园站", "科技园", "B口", "UMB-B001"],
       "address": "科技园路 18 号",
       "lat": 30.2748,
       "lng": 120.1568,
@@ -212,6 +231,7 @@
     {
       "id": "station-south-gate",
       "name": "文三路园区南门",
+      "aliases": ["文三路", "园区南门", "UMB-S001"],
       "address": "文三路 88 号",
       "lat": 30.2712,
       "lng": 120.1579,
@@ -223,6 +243,7 @@
     {
       "id": "station-offline",
       "name": "科技园西门维护点",
+      "aliases": ["科技园西门", "科技园", "UMB-W001"],
       "address": "科技园西路 6 号",
       "lat": 30.275,
       "lng": 120.154,

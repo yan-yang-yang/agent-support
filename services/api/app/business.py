@@ -24,6 +24,8 @@ class BusinessGateway(Protocol):
 
     async def get_station_status(self, station_id: str) -> BusinessRecord: ...
 
+    async def search_stations(self, query: str) -> list[BusinessRecord]: ...
+
     async def find_nearby_stations(
         self,
         *,
@@ -104,6 +106,12 @@ class HttpUmbrellaBusinessGateway:
 
     async def get_station_status(self, station_id: str) -> BusinessRecord:
         return self._json(await self._request("GET", f"/v1/stations/{station_id}"))
+
+    async def search_stations(self, query: str) -> list[BusinessRecord]:
+        payload = self._json(await self._request("GET", "/v1/stations/search", params={"query": query}))
+        if not isinstance(payload, list):
+            raise BusinessGatewayError("Business API returned an invalid station search payload")
+        return payload
 
     async def find_nearby_stations(
         self,

@@ -210,22 +210,25 @@ async def _stream_support_reply(
     )
     response_parts: list[str] = []
     model_fallback_reason = None
-    try:
-        async for model_event in model_gateway.stream_chat(model_request):
-            if isinstance(model_event, TextDelta) and model_event.delta:
-                response_parts.append(model_event.delta)
-                if not guarded_reply:
-                    yield encode_sse("assistant.delta", {"delta": model_event.delta})
-    except ModelGatewayError as error:
-        model_fallback_reason = error.safe_code
-        if not guarded_reply:
-            separator = "\n\n" if response_parts else ""
-            fallback = f"{separator}{verified_response}"
-            for character in fallback:
-                punctuation_pause = 0.055 if character in "，。；！" else 0
-                await asyncio.sleep(character_delay + punctuation_pause)
-                response_parts.append(character)
-                yield encode_sse("assistant.delta", {"delta": character})
+    if agent_result.decision and agent_result.decision.outcome == "needs_clarification":
+        response_parts.append(verified_response)
+    else:
+        try:
+            async for model_event in model_gateway.stream_chat(model_request):
+                if isinstance(model_event, TextDelta) and model_event.delta:
+                    response_parts.append(model_event.delta)
+                    if not guarded_reply:
+                        yield encode_sse("assistant.delta", {"delta": model_event.delta})
+        except ModelGatewayError as error:
+            model_fallback_reason = error.safe_code
+            if not guarded_reply:
+                separator = "\n\n" if response_parts else ""
+                fallback = f"{separator}{verified_response}"
+                for character in fallback:
+                    punctuation_pause = 0.055 if character in "，。；！" else 0
+                    await asyncio.sleep(character_delay + punctuation_pause)
+                    response_parts.append(character)
+                    yield encode_sse("assistant.delta", {"delta": character})
 
     assistant_response = "".join(response_parts).strip()
     if guarded_reply:

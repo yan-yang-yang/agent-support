@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 
@@ -53,6 +54,18 @@ def test_nearby_search_filters_and_sorts_return_capacity(client: TestClient) -> 
     assert [station["distance_m"] for station in stations] == sorted(
         station["distance_m"] for station in stations
     )
+
+
+@pytest.mark.parametrize(("query", "ids"), [
+    ("我这边有一个桶扫码失败了", set()),
+    ("科技园", {"station-tech-a", "station-tech-b", "station-offline"}),
+    ("我在科技园站 Ａ 出口", {"station-tech-a"}),
+    ("桶身编号是 UMB-B001", {"station-tech-b"}),
+])
+def test_station_search_returns_only_matching_candidates(client: TestClient, query: str, ids: set[str]) -> None:
+    response = client.get("/v1/stations/search", params={"query": query})
+    assert response.status_code == 200
+    assert {station["id"] for station in response.json()} == ids
 
 
 def test_ticket_creation_is_idempotent_and_queryable(client: TestClient) -> None:

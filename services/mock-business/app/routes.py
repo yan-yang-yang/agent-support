@@ -100,6 +100,17 @@ def find_nearby_stations(
 
 
 @router.get(
+    "/stations/search",
+    response_model=list[Station],
+    dependencies=[Depends(require_internal_token)],
+)
+def search_stations(
+    query: str = Query(min_length=1, max_length=500), store: SeedStore = Depends(get_store),
+) -> list[Station]:
+    return store.search_stations(query)
+
+
+@router.get(
     "/stations/{station_id}",
     response_model=Station,
     dependencies=[Depends(require_internal_token)],

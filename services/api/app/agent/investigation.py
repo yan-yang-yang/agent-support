@@ -17,7 +17,7 @@ from ..tools.types import ToolContext, ToolResult
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
 from .investigation_evidence import (
     TOOL_MODELS, TOOL_NAMES, TOOL_REASONS, Investigation, Review, Scope,
-    available_tools, confirm_requested,
+    available_tools, confirm_requested, matches_scope,
 )
 from .investigation_verdict import Verdict, determine_verdict, missing
 
@@ -36,6 +36,7 @@ class InvestigationRunner:
     async def stream(
         self, scenario: Investigation, question: str, context: ToolContext,
         previous_card: dict[str, Any] | None,
+        prior_user_messages: tuple[str, ...] = (),
     ) -> AsyncIterator[AgentEvent]:
         if scenario == "return_overcharge" and confirm_requested(question):
             async for event in self._confirm(context, previous_card):
@@ -56,6 +57,14 @@ class InvestigationRunner:
         scope = reads["scope"]
         if not isinstance(scope, Scope) or scope.scenario != scenario:
             yield self._completed(scenario, missing(scenario), calls, rounds)
+            return
+        if not matches_scope(scope, question, prior_user_messages):
+            yield AgentCompletedEvent(AgentResult(
+                scenario=scenario, verified_response="", card=None,
+                executed_tools=tuple(call.name for call in calls),
+                tool_results=tuple(call.to_state() for call in calls),
+                safe_fallback=False, error_code="SUBJECT_MISMATCH",
+            ))
             return
 
         while len(calls) < limit:

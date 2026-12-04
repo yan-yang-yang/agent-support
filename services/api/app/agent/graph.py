@@ -17,6 +17,7 @@ def build_support_graph(executor: ToolExecutor):
         scenario = route_scenario(
             state["user_message"],
             tuple(state.get("prior_user_messages", [])),
+            state.get("previous_card"),
         )
         return {
             "scenario": scenario,
