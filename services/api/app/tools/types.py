@@ -3,11 +3,12 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 ToolName: TypeAlias = Literal[
     "get_active_rental",
+    "get_return_confirmation",
     "list_recent_orders",
     "get_order_billing",
     "get_station_status",
@@ -66,6 +67,7 @@ TOOL_ARGUMENT_MODELS: dict[str, type[StrictArguments]] = {
     "get_active_rental": GetActiveRentalArguments,
     "list_recent_orders": ListRecentOrdersArguments,
     "get_order_billing": GetOrderBillingArguments,
+    "get_return_confirmation": GetOrderBillingArguments,
     "get_station_status": GetStationStatusArguments,
     "search_stations": SearchStationsArguments,
     "report_station_fault": GetStationStatusArguments,
@@ -80,6 +82,11 @@ class RentalRecord(BaseModel):
     station_id: str
     started_at: str
     status: str
+
+
+class ReturnConfirmationRecord(BaseModel):
+    confirmed_at: AwareDatetime | None = None
+    station_id: str | None = None
 
 
 class OrderRecord(BaseModel):

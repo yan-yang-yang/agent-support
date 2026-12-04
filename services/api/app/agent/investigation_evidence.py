@@ -7,7 +7,7 @@ from pydantic import AwareDatetime, BaseModel, NonNegativeInt
 
 from ..tools.types import StationFaultRecord
 from .clarification import LOCATION_CUE, choice_id, is_clarification, order_id_hints, station_key
-from .router import route_scenario
+from .router import CLOSED_BILLING, RETURN_CLAIM, route_scenario
 
 
 Investigation = Literal["return_overcharge", "duplicate_payment", "borrow_unavailable"]
@@ -127,9 +127,14 @@ def investigation_for(user_id: str, text: str, previous_card: dict | None = None
         return scenario
     compact = "".join(text.split())
     if scenario == "return_overcharge":
-        if any(word in compact for word in ("还伞", "归还", "还了", "插回")) and any(
+        if route_scenario(text, previous_card=previous_card) == "return_pending":
+            return None
+        return_context = is_clarification(previous_card or {}, "return_pending")
+        if (RETURN_CLAIM.search(compact) or (return_context and CLOSED_BILLING.search(compact))) and any(
             word in compact for word in ("计费", "扣费", "扣款")
         ):
+            return scenario
+        if return_context and CLOSED_BILLING.search(compact) and "费用" in compact:
             return scenario
     elif scenario == "duplicate_payment":
         if any(word in compact for word in ("扣了两次", "扣了2次", "扣了两笔", "重复扣", "两笔扣款", "两次扣款")):

@@ -53,6 +53,7 @@ export function PeriodSelect({ days, onChange }: { days: number; onChange: (days
 
 export const scenarios: Record<string, string> = {
   return_overcharge: "还伞后继续计费",
+  return_pending: "归还未关单核查",
   duplicate_payment: "疑似重复扣款",
   borrow_unavailable: "有伞却借不出",
   return_failure: "还伞失败",

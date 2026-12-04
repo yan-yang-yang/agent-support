@@ -153,7 +153,7 @@ def test_conversation_history_and_sse_persist_messages(tmp_path) -> None:
         with client.stream(
             "POST",
             f"/api/v1/conversations/{conversation_id}/messages:stream",
-            json={"content": "雨伞已经插回去了，为什么还在计费？", "request_id": "request-001"},
+            json={"content": "雨伞插不进去，怎么还伞？", "request_id": "request-001"},
         ) as response:
             assert response.status_code == 200
             events = parse_sse(response.read().decode())
@@ -172,7 +172,7 @@ def test_conversation_history_and_sse_persist_messages(tmp_path) -> None:
         conversations = client.get("/api/v1/conversations").json()
         assert conversations[0]["id"] == conversation_id
         assert conversations[0]["message_count"] == 2
-        assert conversations[0]["title"].startswith("雨伞已经插回去了")
+        assert conversations[0]["title"].startswith("雨伞插不进去")
 
     with sqlite3.connect(tmp_path / "test.db") as database:
         model_call = database.execute(

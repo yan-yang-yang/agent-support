@@ -121,7 +121,7 @@ def run(
 @pytest.mark.parametrize(
     ("text", "scenario"),
     [
-        ("伞插回去了还在计费", "return_failure"),
+        ("伞插不进去，怎么还伞？", "return_failure"),
         ("为什么扣了我两次钱", "billing_dispute"),
         ("附近哪里能还伞", "nearby_station"),
         ("以后叫我小杨，回复简短一点", "profile_update"),

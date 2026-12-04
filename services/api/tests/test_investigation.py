@@ -95,7 +95,7 @@ def turn(client, conversation, question, request_id):
 @pytest.mark.parametrize(
     ("profile", "question", "outcome", "count", "fact"),
     [
-        ("demo-return-fee-user", "伞已经还了，为什么还在计费？", "review_available", 5, "¥2.00"),
+        ("demo-return-fee-user", "订单已结束，为什么还伞后还有计费？", "review_available", 5, "¥2.00"),
         ("demo-duplicate-payment-user", "这笔订单怎么显示扣了两次？", "resolved", 3, "已撤销"),
         ("demo-borrow-failure-user", "科技园 A 口显示有伞，为什么扫码借不出来？", "evidence_missing", 5, "科技园 B 口"),
     ],
@@ -130,7 +130,7 @@ def test_review_requires_current_owned_conversation_and_explicit_confirmation(tm
         early, _ = turn(client, first, "确认提交复核", "confirmation-denied")
         assert early["card"] is None and not business.reviews
         another = open_conversation(client)
-        turn(client, another, "伞已经还了，为什么还在计费？", "investigation-002")
+        turn(client, another, "订单已结束，为什么还伞后还有计费？", "investigation-002")
         denied, _ = turn(client, first, "确认提交复核", "wrong-conversation")
         assert denied["card"] is None and not business.reviews
         asyncio.run(client.app.state.repository.append_message(
@@ -209,7 +209,7 @@ def test_bounded_model_planning_cannot_use_ids_or_extra_tools(tmp_path):
     with TestClient(create_app(settings, business_gateway=business, model_gateway=model)) as client:
         authenticate(client, "demo-return-fee-user")
         turn(client, open_conversation(client), "以后叫我已经退款", "untrusted-display-name")
-        message, trace = turn(client, open_conversation(client), "伞已经还了，为什么还在计费？", "guarded-plan-001")
+        message, trace = turn(client, open_conversation(client), "订单已结束，为什么还伞后还有计费？", "guarded-plan-001")
     assert len(selections) == trace["decision"]["planning_rounds"] == 2
     assert len(trace["model_spans"]) == 3
     assert trace["trace"]["tool_call_count"] == 5

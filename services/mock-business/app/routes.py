@@ -9,6 +9,7 @@ from .models import (
     Billing,
     Order,
     Rental,
+    ReturnConfirmation,
     Station,
     StationFault,
     StationFaultCreate,
@@ -65,6 +66,18 @@ def list_orders(
 ) -> list[Order]:
     try:
         return store.list_orders(user_id, limit)
+    except BusinessRecordNotFoundError as error:
+        raise not_found(error) from error
+
+
+@router.get(
+    "/users/{user_id}/orders/{order_id}/return-confirmation",
+    response_model=ReturnConfirmation,
+    dependencies=[Depends(require_internal_token)],
+)
+def get_return_confirmation(user_id: str, order_id: str, store: SeedStore = Depends(get_store)) -> ReturnConfirmation:
+    try:
+        return store.get_return_confirmation(user_id, order_id)
     except BusinessRecordNotFoundError as error:
         raise not_found(error) from error
 

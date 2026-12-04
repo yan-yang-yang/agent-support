@@ -6,6 +6,7 @@ from .clarification import (
     BORROW_REFERENCE, FOLLOW_UP, LOCATION_CUE, TENTATIVE_LOCATION,
     choice_id, is_clarification, rejects_station, select_order,
 )
+from .return_pending import ReturnReply, return_pending_step
 from .state import AgentState, PlannedTool
 
 
@@ -13,6 +14,9 @@ def next_tool(state: AgentState) -> PlannedTool | None:
     scenario = state["scenario"]
     if scenario == "return_failure":
         return _return_failure_tool(state)
+    if scenario == "return_pending":
+        step = return_pending_step(state)
+        return None if isinstance(step, ReturnReply) else step
     if scenario == "billing_dispute":
         return _billing_tool(state)
     if scenario == "nearby_station":

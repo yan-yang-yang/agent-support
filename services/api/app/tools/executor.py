@@ -14,6 +14,7 @@ from .types import (
     ListRecentOrdersArguments,
     OrderRecord,
     RentalRecord,
+    ReturnConfirmationRecord,
     SearchStationsArguments,
     StationFaultRecord,
     StationRecord,
@@ -101,6 +102,11 @@ class ToolExecutor:
         if name == "get_active_rental":
             rental = await self._gateway.get_active_rental(context.user_id)
             return RentalRecord.model_validate(rental).model_dump(mode="json") if rental else None
+
+        if name == "get_return_confirmation":
+            assert isinstance(arguments, GetOrderBillingArguments)
+            receipt = await self._gateway.get_return_confirmation(context.user_id, arguments.order_id)
+            return ReturnConfirmationRecord.model_validate(receipt).model_dump(mode="json")
 
         if name == "list_recent_orders":
             assert isinstance(arguments, ListRecentOrdersArguments)

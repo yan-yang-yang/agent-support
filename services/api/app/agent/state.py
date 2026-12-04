@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from typing import Any, Literal, TypedDict
 
+from ..observability.types import TraceDecision
 
 Scenario = Literal[
     "return_failure",
+    "return_pending",
     "billing_dispute",
     "nearby_station",
     "return_overcharge",
@@ -38,3 +40,4 @@ class AgentState(TypedDict, total=False):
     card: dict[str, Any] | None
     error_code: str | None
     safe_fallback: bool
+    decision: TraceDecision

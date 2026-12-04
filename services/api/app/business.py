@@ -18,6 +18,8 @@ class BusinessGateway(Protocol):
 
     async def get_active_rental(self, user_id: str) -> BusinessRecord | None: ...
 
+    async def get_return_confirmation(self, user_id: str, order_id: str) -> BusinessRecord: ...
+
     async def list_recent_orders(self, user_id: str, limit: int = 10) -> list[BusinessRecord]: ...
 
     async def get_order_billing(self, order_id: str) -> BusinessRecord: ...
@@ -95,6 +97,10 @@ class HttpUmbrellaBusinessGateway:
         if response.status_code == 404:
             return None
         return self._json(response)
+
+    async def get_return_confirmation(self, user_id: str, order_id: str) -> BusinessRecord:
+        path = f"/v1/users/{quote(user_id, safe='')}/orders/{quote(order_id, safe='')}/return-confirmation"
+        return self._json(await self._request("GET", path))
 
     async def list_recent_orders(self, user_id: str, limit: int = 10) -> list[BusinessRecord]:
         response = await self._request(

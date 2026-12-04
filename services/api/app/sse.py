@@ -210,9 +210,9 @@ async def _stream_support_reply(
     )
     response_parts: list[str] = []
     model_fallback_reason = None
-    clarification = agent_result.decision and agent_result.decision.outcome == "needs_clarification"
+    clarification = agent_result.card and agent_result.card.get("kind") == "clarification"
     maintenance_reply = agent_result.card and agent_result.card.get("kind") == "maintenance_report"
-    if clarification or maintenance_reply:
+    if clarification or maintenance_reply or agent_result.scenario == "return_pending":
         response_parts.append(verified_response)
     else:
         try:

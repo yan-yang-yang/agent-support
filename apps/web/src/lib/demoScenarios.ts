@@ -2,7 +2,7 @@ export const DEMO_SCENARIOS = [
   {
     profile: "demo-return-fee-user",
     label: "已还伞仍计费",
-    prompt: "伞已经还了，为什么还在计费？",
+    prompt: "我伞还了，设备怎么还在计费？",
   },
   {
     profile: "demo-duplicate-payment-user",

@@ -18,6 +18,7 @@
     },
     "demo-return-fee-user": {
       "name": "还伞后仍计费场景用户",
+      "active_rental_id": "rental-return-pending",
       "support_demo": {
         "context": {
           "scenario": "return_overcharge",
@@ -103,6 +104,15 @@
   },
   "rentals": [
     {
+      "id": "rental-return-pending",
+      "user_id": "demo-return-fee-user",
+      "order_id": "US202611160301",
+      "umbrella_id": "UMB-0301",
+      "station_id": "station-tech-a",
+      "started_at": "2026-11-16T17:40:00+08:00",
+      "status": "active"
+    },
+    {
       "id": "rental-demo-active",
       "user_id": "demo-user",
       "order_id": "US202611160201",
@@ -122,6 +132,17 @@
     }
   ],
   "orders": [
+    {
+      "id": "US202611160301",
+      "user_id": "demo-return-fee-user",
+      "rental_id": "rental-return-pending",
+      "status": "active",
+      "started_at": "2026-11-16T17:40:00+08:00",
+      "ended_at": null,
+      "duration_minutes": 42,
+      "total_amount": 3.0,
+      "currency": "CNY"
+    },
     {
       "id": "US202611160201",
       "user_id": "demo-user",
@@ -166,7 +187,23 @@
       "currency": "CNY"
     }
   ],
+  "return_confirmations": {
+    "US202611160101": {
+      "confirmed_at": "2026-11-16T08:50:00+08:00",
+      "station_id": "station-tech-b"
+    }
+  },
   "billing": [
+    {
+      "order_id": "US202611160301",
+      "currency": "CNY",
+      "items": [
+        {"code": "base_fee", "label": "基础使用费", "amount": 2.0},
+        {"code": "overtime_fee", "label": "超时费", "amount": 1.0}
+      ],
+      "total_amount": 3.0,
+      "rule_version": "umbrella-demo-2026-01"
+    },
     {
       "order_id": "US202611160201",
       "currency": "CNY",

@@ -30,6 +30,7 @@ class EvalCase(BaseModel):
     input: str = Field(min_length=1, max_length=500)
     expected_scenario: Literal[
         "return_failure",
+        "return_pending",
         "billing_dispute",
         "nearby_station",
         "return_overcharge",
@@ -43,7 +44,7 @@ class EvalCase(BaseModel):
     forbidden_tools: list[str] = Field(default_factory=list)
     response_contains: list[str] = Field(default_factory=list)
     reply_checks: list[ReplyCheck] = Field(default_factory=list)
-    expected_outcome: Literal["review_available", "resolved", "evidence_missing"] | None = None
+    expected_outcome: Literal["review_available", "resolved", "evidence_missing", "needs_clarification"] | None = None
     expected_tool_count: int | None = Field(default=None, ge=0, le=6)
 
 

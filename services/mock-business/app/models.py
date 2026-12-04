@@ -28,6 +28,11 @@ class Order(BaseModel):
     currency: str = "CNY"
 
 
+class ReturnConfirmation(BaseModel):
+    confirmed_at: datetime | None = None
+    station_id: str | None = None
+
+
 class BillingItem(BaseModel):
     code: str
     label: str

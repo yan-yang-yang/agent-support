@@ -8,6 +8,7 @@ from ..tools.executor import ToolExecutor
 from ..tools.types import ToolContext
 from .composer import compose_result
 from .planner import next_tool
+from .return_pending import ReturnReply, return_pending_step
 from .router import route_scenario
 from .state import AgentState
 
@@ -30,7 +31,7 @@ def build_support_graph(executor: ToolExecutor):
 
     async def plan_tool(state: AgentState) -> dict[str, object]:
         last_result = state.get("tool_results", [])[-1] if state.get("tool_results") else None
-        if last_result and last_result["status"] != "success":
+        if last_result and last_result["status"] != "success" and state["scenario"] != "return_pending":
             if state["scenario"] == "borrow_unavailable" and last_result["name"] in {"report_station_fault", "find_nearby_stations"}:
                 return {"planned_tool": None, "stage": "composing", "error_code": last_result.get("error_code")}
             return {
@@ -80,6 +81,11 @@ def build_support_graph(executor: ToolExecutor):
         }
 
     async def compose(state: AgentState) -> dict[str, object]:
+        if state["scenario"] == "return_pending":
+            reply = return_pending_step(state)
+            assert isinstance(reply, ReturnReply)
+            return {"verified_response": reply.content, "card": reply.card, "decision": reply.decision,
+                    "safe_fallback": False, "stage": "completed"}
         response, card = compose_result(state)
         return {
             "verified_response": response,

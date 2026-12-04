@@ -100,8 +100,8 @@ class AgentRunner:
                     )
 
         card = current.get("card")
-        decision = None
-        if card and card.get("kind") == "clarification":
+        decision = current.get("decision")
+        if decision is None and card and card.get("kind") == "clarification":
             if card["case"] == "billing_dispute":
                 reason = "待确认要查询的订单"
             else:

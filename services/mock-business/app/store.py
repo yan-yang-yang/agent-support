@@ -15,6 +15,7 @@ from .models import (
     Billing,
     Order,
     Rental,
+    ReturnConfirmation,
     Station,
     StationFault,
     StationFaultCreate,
@@ -46,6 +47,7 @@ class SeedStore:
         self._billing: dict[str, dict[str, object]] = {
             item["order_id"]: item for item in seed["billing"]
         }
+        self._return_confirmations = seed.get("return_confirmations", {})
         self._stations: dict[str, dict[str, object]] = {
             item["id"]: item for item in seed["stations"]
         }
@@ -85,6 +87,13 @@ class SeedStore:
         if billing is None:
             raise BusinessRecordNotFoundError(f"Billing not found: {order_id}")
         return Billing.model_validate(deepcopy(billing))
+
+    def get_return_confirmation(self, user_id: str, order_id: str) -> ReturnConfirmation:
+        owner = self._resolve_user_id(user_id)
+        order = self._orders.get(order_id)
+        if order is None or order["user_id"] != owner:
+            raise BusinessRecordNotFoundError("Order not found for this user")
+        return ReturnConfirmation.model_validate(self._return_confirmations.get(order_id, {}))
 
     def get_station(self, station_id: str) -> Station:
         station = self._stations.get(station_id)

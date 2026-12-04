@@ -32,6 +32,16 @@ def test_billing_user_has_explainable_line_items(client: TestClient) -> None:
     assert {item["code"] for item in billing["items"]} == {"base_fee", "overtime_fee"}
 
 
+def test_return_confirmation_distinguishes_missing_event_and_checks_order_ownership(client: TestClient) -> None:
+    base = "/v1/users"
+    missing = client.get(f"{base}/demo-return-fee-user/orders/US202611160301/return-confirmation")
+    confirmed = client.get(f"{base}/demo-return-user/orders/US202611160101/return-confirmation")
+    other = client.get(f"{base}/demo-user/orders/US202611160101/return-confirmation")
+    assert missing.json() == {"confirmed_at": None, "station_id": None}
+    assert confirmed.json() == {"confirmed_at": "2026-11-16T08:50:00+08:00", "station_id": "station-tech-b"}
+    assert other.status_code == 404
+
+
 def test_demo_browser_alias_uses_seeded_business_profile(client: TestClient) -> None:
     user_id = "demo-user~browser-client-001"
     rental = client.get(f"/v1/users/{user_id}/active-rental").json()

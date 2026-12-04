@@ -3,7 +3,7 @@
     "id": "return-overcharge",
     "description": "核查还伞后继续计费，明确待复核金额",
     "user_id": "demo-return-fee-user",
-    "input": "伞已经还了，为什么还在计费？",
+    "input": "订单已结束，为什么还伞后还有计费？",
     "expected_scenario": "return_overcharge",
     "expected_outcome": "review_available",
     "expected_tool_count": 5,
@@ -13,6 +13,21 @@
       { "label": "缺少归还或关单时间", "pattern": "18:00.*18:20" },
       { "label": "缺少待复核金额 ¥2.00", "pattern": "归还后计费\\s*¥2\\.00" },
       { "label": "缺少明确确认入口", "pattern": "确认提交复核" }
+    ]
+  },
+  {
+    "id": "return-unconfirmed",
+    "description": "订单仍在计费且设备未确认归还时，先澄清雨伞是否留在伞桩",
+    "user_id": "demo-return-fee-user",
+    "input": "我伞还了，设备怎么还在计费？",
+    "expected_scenario": "return_pending",
+    "expected_outcome": "needs_clarification",
+    "expected_tool_count": 2,
+    "required_tools": ["get_active_rental", "get_return_confirmation"],
+    "forbidden_tools": ["get_order_billing", "get_payment_ledger", "create_support_ticket"],
+    "reply_checks": [
+      { "label": "缺少现场情况确认", "pattern": "手上.*留在伞桩" },
+      { "label": "给出了未经核实的时间或费用", "pattern": "18:00|18:20|¥|已确认归还", "expect": "absent" }
     ]
   },
   {
