@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from ..tools.types import StationFaultRecord
 from .clarification import clarification_card, select_order, station_confirmation
+from .maintenance_reply import borrow_fault_reply
 from .planner import borrow_candidates, borrow_location_confirmed
 from .state import AgentState
 
@@ -37,7 +39,10 @@ def _compose_return(state: AgentState) -> tuple[str, dict[str, Any] | None]:
     station = _data(state, "get_station_status") or {}
     billing = _data(state, "get_order_billing") or {"total_amount": 0}
     nearby = _data(state, "find_nearby_stations") or []
-    if not station.get("online", False):
+    unavailable = station.get("maintenance_status") == "unavailable"
+    if unavailable:
+        diagnosis = "当前网点设备已暂时停用，正在等待检修"
+    elif not station.get("online", False):
         diagnosis = "当前网点设备处于离线状态"
     elif int(station.get("available_docks", 0)) == 0:
         diagnosis = "当前网点在线，但可还空位为 0"
@@ -46,7 +51,7 @@ def _compose_return(state: AgentState) -> tuple[str, dict[str, Any] | None]:
     suggestion = (
         f"建议前往 {nearby[0]['name']}，该网点当前有 {nearby[0]['available_docks']} 个空位。"
         if nearby
-        else "请重新插紧雨伞并等待提示音。"
+        else "请等待设备恢复后再使用。" if unavailable else "请重新插紧雨伞并等待提示音。"
     )
     ticket_text = f" 已创建工单 {ticket['id']}，状态为待处理。" if ticket else ""
     response = f"我查到了你当前有一笔进行中的订单。{diagnosis}。{suggestion}{ticket_text}"
@@ -56,6 +61,7 @@ def _compose_return(state: AgentState) -> tuple[str, dict[str, Any] | None]:
         "station": station.get("name", "未知网点"),
         "fee": _money(float(billing.get("total_amount", 0))),
         "status": "计费中",
+        **({"returnTip": suggestion} if unavailable else {}),
     }
 
 
@@ -115,13 +121,12 @@ def _compose_borrow(state: AgentState) -> tuple[str, dict[str, Any]]:
 
     station = candidates[0]
     nearby = [item for item in (_data(state, "find_nearby_stations") or [])
-              if item["id"] != station["id"] and item["online"] and item["available_umbrellas"] > 0][:3]
-    status = f"在线，库存显示可借 {station['available_umbrellas']} 把" if station["online"] else "显示离线"
-    reply = f"查到 {station['name']} 当前{status}。目前还没有足够的信息确认这次扫码的开锁结果。"
-    if nearby:
-        reply += f"如果现在需要用伞，可以先去 {nearby[0]['name']}，库存显示可借 {nearby[0]['available_umbrellas']} 把。"
-    reply += "如果方便，请告诉我大概几点扫的码，以及页面上的报错提示。"
-    return reply, {**_station_card(nearby), "sourceStationId": station["id"]}
+              if item["id"] != station["id"] and item["online"] and item["available_umbrellas"] > 0
+              and item.get("maintenance_status") != "unavailable"]
+    raw = _data(state, "report_station_fault")
+    fault = StationFaultRecord.model_validate(raw) if raw else None
+    reply, card = borrow_fault_reply(station["name"], fault, nearby[0]["name"] if nearby else None)
+    return reply, {**card, "sourceStationId": station["id"]}
 
 
 def _station_card(stations: list[dict[str, Any]]) -> dict[str, Any]:

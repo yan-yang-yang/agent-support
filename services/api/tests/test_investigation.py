@@ -28,7 +28,7 @@ class DemoBusiness:
 
     async def get_support_demo_context(self, user_id):
         scenario, subject_id = PROFILES[user_id.split("~")[0]]
-        return {"scenario": scenario, "subject_id": subject_id, "station_name": "科技园 A 口"}
+        return {"scenario": scenario, "subject_id": subject_id, "station_name": "科技园 A 口", "station_id": "station-tech-a"}
 
     async def get_support_demo_evidence(self, user_id, subject_id, evidence):
         scenario, expected = PROFILES[user_id.split("~")[0]]
@@ -63,6 +63,10 @@ class DemoBusiness:
     async def list_recent_orders(self, user_id, limit):
         return []
 
+    async def report_station_fault(self, station_id, user_id, request_id):
+        assert station_id == "station-tech-a" and user_id.startswith("demo-borrow-failure-user~")
+        return {"id": "fault-test-1", "station_id": station_id, "station_name": "科技园 A 口", "status": "suspected", "reporter_count": 1}
+
 
 def authenticate(client, profile):
     response = client.post("/api/v1/auth/demo-session", json={"client_id": "dev-browser-123", "profile": profile})
@@ -93,7 +97,7 @@ def turn(client, conversation, question, request_id):
     [
         ("demo-return-fee-user", "伞已经还了，为什么还在计费？", "review_available", 5, "¥2.00"),
         ("demo-duplicate-payment-user", "这笔订单怎么显示扣了两次？", "resolved", 3, "已撤销"),
-        ("demo-borrow-failure-user", "科技园 A 口显示有伞，为什么扫码借不出来？", "evidence_missing", 4, "科技园 B 口"),
+        ("demo-borrow-failure-user", "科技园 A 口显示有伞，为什么扫码借不出来？", "evidence_missing", 5, "科技园 B 口"),
     ],
 )
 def test_three_investigations_use_distinct_evidence(tmp_path, profile, question, outcome, count, fact):
@@ -107,7 +111,13 @@ def test_three_investigations_use_distinct_evidence(tmp_path, profile, question,
     assert len(trace["tool_spans"]) == count
     assert all(span["reason"] for span in trace["tool_spans"])
     assert fact in message["content"]
-    assert message["card"]["outcome"] == outcome
+    if profile == "demo-borrow-failure-user":
+        assert message["card"]["kind"] == "maintenance_report"
+        assert message["card"]["status"] == "suspected"
+        assert "抱歉" in message["content"] and "运营" in message["content"]
+        assert "开锁" not in message["content"] and "开锁" in trace["decision"]["reason"]
+    else:
+        assert message["card"]["outcome"] == outcome
     assert business.reviews == []
 
 
@@ -151,7 +161,7 @@ def test_borrow_demo_confirms_the_inferred_station_before_checking_unlock(tmp_pa
         _, other_trace = turn(client, open_conversation(client), confirm, "demo-scan-stale")
         assert other_trace["trace"]["tool_call_count"] == 0
         message, next_trace = turn(client, conversation, confirm, "demo-scan-confirmed")
-        assert next_trace["trace"]["tool_call_count"] == 4
+        assert next_trace["trace"]["tool_call_count"] == 5
         assert "科技园 B 口" in message["content"]
 
 

@@ -17,6 +17,9 @@ services:
     logging: *default-logging
     environment:
       MOCK_BUSINESS_INTERNAL_TOKEN: ${APP_BUSINESS_INTERNAL_TOKEN:-dev-internal-token}
+      MOCK_BUSINESS_DATABASE_PATH: /data/maintenance.sqlite3
+    volumes:
+      - mock-business-data:/data
     expose:
       - "8010"
     healthcheck:
@@ -123,6 +126,7 @@ services:
 
 volumes:
   api-data:
+  mock-business-data:
 
 networks:
   backend:

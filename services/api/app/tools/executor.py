@@ -15,6 +15,7 @@ from .types import (
     OrderRecord,
     RentalRecord,
     SearchStationsArguments,
+    StationFaultRecord,
     StationRecord,
     SupportTicketRecord,
     ToolContext,
@@ -120,6 +121,11 @@ class ToolExecutor:
             assert isinstance(arguments, SearchStationsArguments)
             stations = await self._gateway.search_stations(arguments.query)
             return [StationRecord.model_validate(station).model_dump(mode="json") for station in stations]
+
+        if name == "report_station_fault":
+            assert isinstance(arguments, GetStationStatusArguments)
+            fault = await self._gateway.report_station_fault(arguments.station_id, context.user_id, context.request_id)
+            return StationFaultRecord.model_validate(fault).model_dump(mode="json")
 
         if name == "find_nearby_stations":
             assert isinstance(arguments, FindNearbyStationsArguments)

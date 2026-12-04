@@ -77,11 +77,11 @@ def test_trace_decision_is_exposed_in_detail_and_saved_evidence(tmp_path):
         admin_detail = client.get(f"/api/v1/admin/traces/{trace_id}", headers=admin)
         saved = client.get(f"/api/v1/admin/eval-runs/{run_id}", headers=admin)
 
-    assert (own.status_code, admin_detail.status_code, saved.status_code) == (200, 200, 200)
-    for response in (own, admin_detail, saved):
+    assert (own.status_code, admin_detail.status_code, saved.status_code) == (404, 200, 200)
+    for response in (admin_detail, saved):
         for private_value in ("private-order-id", "private-result", "arguments_json", "_decision_reason"):
             assert private_value not in response.text
-    for detail in (own.json(), admin_detail.json(), saved.json()["results"][0]["reply"]["trace"]):
+    for detail in (admin_detail.json(), saved.json()["results"][0]["reply"]["trace"]):
         assert detail["decision"] == {
             "outcome": "review_available",
             "reason": "账单与归还记录存在时间差。",

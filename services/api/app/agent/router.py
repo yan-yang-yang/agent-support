@@ -13,7 +13,7 @@ PROGRESS_LABELS: dict[Scenario, tuple[str, str, str]] = {
     "nearby_station": ("识别网点需求", "调用附近网点工具", "筛选可用位置"),
     "return_overcharge": ("识别归还后计费", "核对归还、关单和费用", "整理复核依据"),
     "duplicate_payment": ("识别疑似重复扣款", "核对账单与支付记录", "说明实际扣款"),
-    "borrow_unavailable": ("识别扫码借伞异常", "核对网点位置", "整理排查建议"),
+    "borrow_unavailable": ("识别扫码借伞异常", "核对网点位置", "反馈处理结果"),
     "profile_update": ("识别用户偏好", "安全保存偏好", "确认记忆结果"),
     "unknown": ("识别用户问题", "检查可处理范围", "提供下一步建议"),
 }
@@ -48,7 +48,7 @@ def route_scenario(
     if any(marker in compact for marker in billing_markers) or order_id_hints(text):
         return "billing_dispute"
 
-    if card.get("kind") == "stations" and card.get("sourceStationId") and LOCATION_CUE.search(compact):
+    if card.get("kind") in {"maintenance_report", "stations"} and card.get("sourceStationId") and LOCATION_CUE.search(compact):
         if any(word in compact for word in ("其实", "说错", "换到", "换了")):
             return "borrow_unavailable"
     if card.get("kind") == "clarification":
@@ -63,7 +63,7 @@ def route_scenario(
             return "borrow_unavailable"
 
     if FOLLOW_UP.search(compact):
-        if card.get("kind") == "stations" and card.get("sourceStationId"):
+        if card.get("kind") in {"maintenance_report", "stations"} and card.get("sourceStationId"):
             return "borrow_unavailable"
         if card.get("kind") == "billing":
             return "billing_dispute"

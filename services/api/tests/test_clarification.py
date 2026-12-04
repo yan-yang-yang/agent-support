@@ -40,6 +40,10 @@ class ClarificationBusiness:
     async def get_station_status(self, station_id):
         return next(station for station in self.stations if station["id"] == station_id)
 
+    async def report_station_fault(self, station_id, user_id, request_id):
+        station = await self.get_station_status(station_id)
+        return {"id": "fault-test", "station_id": station_id, "station_name": station["name"], "status": "suspected", "reporter_count": 1}
+
 
 @pytest.fixture
 def chat(tmp_path):
@@ -66,7 +70,7 @@ def test_unspecified_scan_failure_asks_for_location_then_uses_reply(chat):
     assert not any(span["name"] == "find_nearby_stations" for span in trace["tool_spans"])
     reply, _ = send(conversation, "科技园 A 口那个")
     assert "科技园 A 口" in reply["content"] and "科技园 B 口" in reply["content"]
-    assert "开锁" in reply["content"]
+    assert "开锁" not in reply["content"] and reply["card"]["status"] == "suspected"
 
 
 def test_scan_failure_uses_existing_location_and_asks_when_landmark_is_ambiguous(chat):
@@ -77,13 +81,13 @@ def test_scan_failure_uses_existing_location_and_asks_when_landmark_is_ambiguous
     assert "科技园 B 口" in candidate["card"]["prompt"]
     assert "find_nearby_stations" not in {span["name"] for span in trace["tool_spans"]}
     reply, _ = send(conversation, "是")
-    assert "科技园 B 口" in reply["content"] and "开锁" in reply["content"]
+    assert "科技园 B 口" in reply["content"] and "疑似故障" in reply["content"]
     ambiguous = new()
     question, _ = send(ambiguous, "科技园的桶扫码失败")
     assert [option["label"] for option in question["card"]["options"]] == ["科技园 A 口", "科技园 B 口"]
     assert question["content"].endswith("？")
     selected, _ = send(ambiguous, question["card"]["options"][1]["reply"])
-    assert "科技园 B 口" in selected["content"] and "开锁" in selected["content"]
+    assert "科技园 B 口" in selected["content"] and selected["card"]["status"] == "suspected"
 
 
 def test_billing_clarifies_which_owned_order_then_uses_time_in_short_reply(chat):

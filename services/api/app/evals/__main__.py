@@ -65,6 +65,7 @@ async def run() -> int:
         base_url=business_url,
         internal_token=args.internal_token or settings.business_internal_token,
         timeout_seconds=settings.business_timeout_seconds,
+        dry_run_faults=True,
     )
     try:
         if args.full_reply:

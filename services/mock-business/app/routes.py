@@ -10,6 +10,8 @@ from .models import (
     Order,
     Rental,
     Station,
+    StationFault,
+    StationFaultCreate,
     SupportDemoContext,
     SupportDemoReview,
     SupportDemoReviewCreate,
@@ -122,6 +124,33 @@ def get_station(station_id: str, store: SeedStore = Depends(get_store)) -> Stati
         raise not_found(error) from error
 
 
+fault_router = APIRouter(prefix="/station-faults", dependencies=[Depends(require_internal_token)])
+
+
+@fault_router.post("", response_model=StationFault, status_code=status.HTTP_201_CREATED)
+def report_station_fault(payload: StationFaultCreate, store: SeedStore = Depends(get_store)) -> StationFault:
+    try:
+        return store.report_station_fault(payload)
+    except BusinessRecordNotFoundError as error:
+        raise not_found(error) from error
+
+
+@fault_router.get("", response_model=list[StationFault])
+def list_station_faults(store: SeedStore = Depends(get_store)) -> list[StationFault]:
+    return store.list_station_faults()
+
+
+@fault_router.post("/{fault_id}/resolve", response_model=StationFault)
+def resolve_station_fault(fault_id: str, store: SeedStore = Depends(get_store)) -> StationFault:
+    try:
+        return store.resolve_station_fault(fault_id)
+    except BusinessRecordNotFoundError as error:
+        raise not_found(error) from error
+
+
+router.include_router(fault_router)
+
+
 @router.post(
     "/support-tickets",
     response_model=SupportTicket,
@@ -155,7 +184,7 @@ support_demo_router = APIRouter(
 )
 
 
-@support_demo_router.get("/context", response_model=SupportDemoContext)
+@support_demo_router.get("/context", response_model=SupportDemoContext, response_model_exclude_none=True)
 def get_support_demo_context(
     user_id: str, store: SeedStore = Depends(get_store)
 ) -> SupportDemoContext:

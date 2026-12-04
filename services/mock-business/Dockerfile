@@ -17,7 +17,8 @@ COPY app ./app
 
 RUN pip install . \
     && groupadd --gid 10001 app \
-    && useradd --uid 10001 --gid app --no-create-home app
+    && useradd --uid 10001 --gid app --no-create-home app \
+    && install -d -o app -g app /data
 
 USER app
 

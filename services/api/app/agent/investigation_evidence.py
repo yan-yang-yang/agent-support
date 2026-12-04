@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, NonNegativeInt
 
+from ..tools.types import StationFaultRecord
 from .clarification import LOCATION_CUE, choice_id, is_clarification, order_id_hints, station_key
 from .router import route_scenario
 
@@ -22,6 +23,7 @@ class Scope(BaseModel):
     scenario: Investigation
     subject_id: str
     station_name: str
+    station_id: str | None = None
 
 
 class ReturnReceipt(BaseModel):
@@ -87,6 +89,7 @@ TOOL_MODELS: dict[str, type[BaseModel]] = {
     "unlock_result": UnlockResult,
     "nearby_borrow": NearbyBorrow,
     "review": Review,
+    "fault_report": StationFaultRecord,
 }
 TOOL_NAMES = {
     "scope": "get_support_demo_context",
@@ -98,6 +101,7 @@ TOOL_NAMES = {
     "unlock_result": "get_unlock_result",
     "nearby_borrow": "find_verified_borrow_station",
     "review": "create_support_demo_review",
+    "fault_report": "report_station_fault",
 }
 TOOL_REASONS = {
     "scope": "按当前登录身份定位这次咨询的业务对象",
@@ -109,6 +113,7 @@ TOOL_REASONS = {
     "unlock_result": "需要查该用户本次扫码的开锁结果",
     "nearby_borrow": "本次开锁原因待核实，查询可用的替代网点",
     "review": "当前用户确认提交该订单的复核申请",
+    "fault_report": "网点已确认且未核实成功借伞，登记设备疑似故障",
 }
 
 

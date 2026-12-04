@@ -136,7 +136,7 @@ def create_app(
     if resolved_settings.admin_token:
         app.include_router(
             create_admin_router(
-                resolved_settings.admin_token, trace_repository, eval_history, test_model_gateway
+                resolved_settings.admin_token, trace_repository, eval_history, test_model_gateway, resolved_business_gateway,
             )
         )
     app.state.repository = repository
@@ -344,14 +344,18 @@ def create_app(
         deleted = await memory_repository.delete_user_memories(user_id)
         return DeleteMemoriesResponse(deleted=deleted)
 
-    @app.get("/api/v1/observability/summary", response_model=TraceSummaryDTO)
+    def require_local_observability() -> None:
+        if resolved_settings.admin_token or resolved_settings.environment.lower() != "development":
+            raise HTTPException(status_code=404, detail="Use the operator observability API")
+
+    @app.get("/api/v1/observability/summary", response_model=TraceSummaryDTO, dependencies=[Depends(require_local_observability)])
     async def observability_summary(
         user_id: str = Depends(current_user),
     ) -> TraceSummaryDTO:
         summary = await trace_repository.summary(user_id)
         return TraceSummaryDTO.model_validate(summary)
 
-    @app.get("/api/v1/observability/traces", response_model=list[TurnTraceDTO])
+    @app.get("/api/v1/observability/traces", response_model=list[TurnTraceDTO], dependencies=[Depends(require_local_observability)])
     async def list_traces(
         limit: int = Query(default=20, ge=1, le=100),
         user_id: str = Depends(current_user),
@@ -359,7 +363,7 @@ def create_app(
         traces = await trace_repository.list_traces(user_id, limit)
         return [TurnTraceDTO.model_validate(trace) for trace in traces]
 
-    @app.get("/api/v1/observability/traces/{trace_id}", response_model=TraceDetailDTO)
+    @app.get("/api/v1/observability/traces/{trace_id}", response_model=TraceDetailDTO, dependencies=[Depends(require_local_observability)])
     async def trace_detail(
         trace_id: str,
         user_id: str = Depends(current_user),
@@ -375,7 +379,7 @@ def create_app(
         user_id: str = Depends(current_user),
     ) -> list[MessageDTO]:
         await owned_conversation(conversation_id, user_id)
-        return await repository.list_messages(conversation_id, user_id)
+        return [message.for_customer() for message in await repository.list_messages(conversation_id, user_id)]
 
     @app.post("/api/v1/conversations/{conversation_id}/messages:stream")
     async def stream_message(

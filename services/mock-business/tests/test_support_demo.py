@@ -36,6 +36,7 @@ def test_context_returns_the_scoped_profile(
         "scenario": scenario,
         "subject_id": subject_id,
         "station_name": "科技园 A 口",
+        **({"station_id": "station-tech-a"} if scenario == "borrow_unavailable" else {}),
     }
 
 

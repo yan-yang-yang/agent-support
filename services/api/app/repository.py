@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import aiosqlite
 
-from .schemas import ConversationDTO, MessageDTO
+from .schemas import LEGACY_BORROW_REPLY, ConversationDTO, MessageDTO
 
 
 def utc_now() -> datetime:
@@ -99,7 +99,13 @@ class SQLiteConversationRepository:
                     c.updated_at,
                     COUNT(m.id) AS message_count,
                     COALESCE(
-                        (SELECT content FROM messages latest
+                        (SELECT CASE WHEN (
+                            json_extract(latest.card_json, '$.case') = 'borrow_unavailable'
+                            AND json_extract(latest.card_json, '$.outcome') = 'evidence_missing'
+                        ) OR (
+                            json_extract(latest.card_json, '$.kind') = 'stations'
+                            AND json_extract(latest.card_json, '$.sourceStationId') IS NOT NULL
+                        ) THEN ? ELSE latest.content END FROM messages latest
                          WHERE latest.conversation_id = c.id
                          ORDER BY latest.created_at DESC, latest.rowid DESC LIMIT 1),
                         '开始新的客服咨询'
@@ -110,7 +116,7 @@ class SQLiteConversationRepository:
                 GROUP BY c.id
                 ORDER BY c.updated_at DESC
                 """,
-                (user_id,),
+                (LEGACY_BORROW_REPLY, user_id),
             )
             rows = await cursor.fetchall()
         return [

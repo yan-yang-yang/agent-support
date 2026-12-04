@@ -17,7 +17,7 @@ from ..tools.types import ToolContext, ToolResult
 from .clarification import TENTATIVE_LOCATION, choice_id, station_confirmation, station_key
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
 from .investigation_evidence import (
-    TOOL_MODELS, TOOL_NAMES, TOOL_REASONS, Investigation, Review, Scope,
+    TOOL_MODELS, TOOL_NAMES, TOOL_REASONS, Investigation, Review, Scope, UnlockResult,
     available_tools, confirm_requested, matches_scope,
 )
 from .investigation_verdict import Verdict, determine_verdict, missing
@@ -81,8 +81,9 @@ class InvestigationRunner:
                 yield self._confirm_station_location(scope, calls)
                 return
 
-        while len(calls) < limit:
-            allowed = available_tools(scenario, reads)[:limit - len(calls)]
+        read_limit = limit - 1 if scenario == "borrow_unavailable" and scope.station_id else limit
+        while len(calls) < read_limit:
+            allowed = available_tools(scenario, reads)[:read_limit - len(calls)]
             if not allowed:
                 break
             source = "规则"
@@ -100,6 +101,12 @@ class InvestigationRunner:
             async for event in self._batch(selected, source, context, scope.subject_id, reads, calls):
                 yield event
 
+        unlock = reads.get("unlock_result")
+        if scenario == "borrow_unavailable" and scope.station_id and len(calls) < limit and (
+            not isinstance(unlock, UnlockResult) or unlock.status != "succeeded"
+        ):
+            async for event in self._batch(["fault_report"], "规则", context, scope.station_id, reads, calls):
+                yield event
         verdict = determine_verdict(scope, reads)
         note = " 模型规划未通过校验的步骤由规则补查。" if fallback else ""
         if available_tools(scenario, reads):
@@ -186,6 +193,8 @@ class InvestigationRunner:
                 raw = await self.business.get_support_demo_context(context.user_id)
             elif name == "review" and subject_id:
                 raw = await self.business.create_support_demo_review(context.user_id, subject_id)
+            elif name == "fault_report" and subject_id:
+                raw = await self.business.report_station_fault(subject_id, context.user_id, context.request_id)
             elif subject_id:
                 raw = await self.business.get_support_demo_evidence(context.user_id, subject_id, name)
             else:
@@ -242,7 +251,11 @@ class InvestigationRunner:
         subject_id: str | None = None, ticket_id: str | None = None, *, note: str = "",
     ) -> AgentCompletedEvent:
         card: dict[str, Any] | None = None
-        if verdict.outcome != "confirmation_required":
+        if verdict.customer_card is not None:
+            card = verdict.customer_card
+            if subject_id:
+                card = {**card, "case": scenario, "confirmedSubjectId": subject_id}
+        elif verdict.outcome != "confirmation_required":
             card = {
                 "kind": "investigation", "case": scenario, "outcome": verdict.outcome, "title": verdict.title,
                 "facts": [{"label": label, "value": value} for label, value in verdict.facts],

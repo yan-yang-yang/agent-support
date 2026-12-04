@@ -47,4 +47,5 @@ TOOL_DEFINITIONS = [
         strict=True,
     )
     for name, model in TOOL_ARGUMENT_MODELS.items()
+    if name != "report_station_fault"  # Only confirmed workflow logic can create reports.
 ]

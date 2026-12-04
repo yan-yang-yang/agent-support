@@ -1,4 +1,4 @@
-import { Activity, ChartNoAxesCombined, ClipboardCheck, LogOut, ShieldCheck, Umbrella } from "lucide-react"
+import { Activity, ChartNoAxesCombined, ClipboardCheck, LogOut, ShieldCheck, Umbrella, Wrench } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { adminGet, type Overview } from "./api"
@@ -6,11 +6,13 @@ import { Card, Empty, Main } from "./components"
 import { OverviewPage } from "./Overview"
 import { QualityDetailPage, QualityPage } from "./Quality"
 import { TraceDetailPage, TracesPage } from "./Traces"
+import { MaintenancePage } from "./Maintenance"
 
 const navItems = [
   { path: "/overview", label: "客服概览", icon: ChartNoAxesCombined },
   { path: "/traces", label: "调用链 Trace", icon: Activity },
   { path: "/quality", label: "客服质量", icon: ClipboardCheck },
+  { path: "/maintenance", label: "设备维修", icon: Wrench },
 ]
 
 function Brand() {
@@ -76,7 +78,7 @@ export function App() {
       <header className="topbar">
         <div className="breadcrumb"><span>客服监测</span><span>/</span><strong>{activeNav?.label ?? "客服概览"}</strong></div>
         <div className="header-actions">
-          <span className="access-label"><ShieldCheck size={15} aria-hidden="true" /> 只读权限</span>
+          <span className="access-label"><ShieldCheck size={15} aria-hidden="true" /> 管理员</span>
           <button className="control" onClick={() => setToken("")}><LogOut size={14} aria-hidden="true" />退出</button>
         </div>
       </header>
@@ -88,6 +90,7 @@ export function App() {
           <Route path="/traces/:traceId" element={<TraceDetailPage token={token} />} />
           <Route path="/quality" element={<QualityPage token={token} />} />
           <Route path="/quality/:runId" element={<QualityDetailPage token={token} />} />
+          <Route path="/maintenance" element={<MaintenancePage token={token} />} />
           <Route path="*" element={<Card><Empty>页面不存在。<Link to="/overview">返回客服概览</Link></Empty></Card>} />
         </Routes>
       </Main>

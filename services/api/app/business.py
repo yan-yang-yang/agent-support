@@ -26,6 +26,12 @@ class BusinessGateway(Protocol):
 
     async def search_stations(self, query: str) -> list[BusinessRecord]: ...
 
+    async def report_station_fault(self, station_id: str, user_id: str, request_id: str) -> BusinessRecord: ...
+
+    async def list_station_faults(self) -> list[BusinessRecord]: ...
+
+    async def resolve_station_fault(self, fault_id: str) -> BusinessRecord: ...
+
     async def find_nearby_stations(
         self,
         *,
@@ -59,7 +65,9 @@ class HttpUmbrellaBusinessGateway:
         internal_token: str,
         timeout_seconds: float,
         transport: httpx.AsyncBaseTransport | None = None,
+        dry_run_faults: bool = False,
     ) -> None:
+        self._dry_run_faults = dry_run_faults
         self._client = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
             headers={"X-Internal-Token": internal_token},
@@ -112,6 +120,20 @@ class HttpUmbrellaBusinessGateway:
         if not isinstance(payload, list):
             raise BusinessGatewayError("Business API returned an invalid station search payload")
         return payload
+
+    async def report_station_fault(self, station_id: str, user_id: str, request_id: str) -> BusinessRecord:
+        payload = {"station_id": station_id, "user_id": user_id, "request_id": request_id, "dry_run": self._dry_run_faults}
+        return self._json(await self._request("POST", "/v1/station-faults", json=payload))
+
+    async def list_station_faults(self) -> list[BusinessRecord]:
+        payload = self._json(await self._request("GET", "/v1/station-faults"))
+        if not isinstance(payload, list):
+            raise BusinessGatewayError("Business API returned an invalid station faults payload")
+        return payload
+
+    async def resolve_station_fault(self, fault_id: str) -> BusinessRecord:
+        path = f"/v1/station-faults/{quote(fault_id, safe='')}/resolve"
+        return self._json(await self._request("POST", path))
 
     async def find_nearby_stations(
         self,

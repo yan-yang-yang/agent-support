@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 from pydantic import BaseModel
 
+from ..tools.types import StationFaultRecord
 from .investigation_evidence import (
     BillingWindow, DeviceHealth, Investigation, NearbyBorrow, OrderTimeline,
     Payments, ReturnReceipt, Scope, UnlockResult, captured, clock, money,
 )
+from .maintenance_reply import borrow_fault_reply
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,14 +20,16 @@ class Verdict:
     reply: str
     reason: str
     facts: tuple[tuple[str, str], ...] = ()
+    customer_card: dict[str, Any] | None = None
 
 
 def missing(scenario: Investigation) -> Verdict:
     if scenario == "borrow_unavailable":
         return Verdict(
             "evidence_missing", "借伞情况待核实",
-            "暂时没查到足够的设备记录。请告诉我网点名称和大致扫码时间，我再帮你核对。",
+            "抱歉，耽误您借伞了。暂时未能登记故障，请稍后重试。",
             "设备证据未齐全，无法确认开锁结果。",
+            customer_card={"kind": "maintenance_report", "status": "not_recorded"},
         )
     return Verdict(
         "evidence_missing", "费用情况待核实",
@@ -38,7 +43,7 @@ def determine_verdict(scope: Scope, reads: dict[str, BaseModel | None]) -> Verdi
         return _return_charge(reads)
     if scope.scenario == "duplicate_payment":
         return _duplicate_payment(reads)
-    return _borrow_issue(reads)
+    return _borrow_issue(scope, reads)
 
 
 def _return_charge(reads: dict[str, BaseModel | None]) -> Verdict:
@@ -105,30 +110,24 @@ def _duplicate_payment(reads: dict[str, BaseModel | None]) -> Verdict:
     return missing("duplicate_payment")
 
 
-def _borrow_issue(reads: dict[str, BaseModel | None]) -> Verdict:
+def _borrow_issue(scope: Scope, reads: dict[str, BaseModel | None]) -> Verdict:
     device = reads.get("device_health")
     unlock = reads.get("unlock_result")
     alternative = reads.get("nearby_borrow")
-    if not isinstance(device, DeviceHealth):
-        return missing("borrow_unavailable")
-    station_state = "在线" if device.online else "离线"
-    evidence = (("当前网点", device.station_name), ("设备状态", station_state), ("库存快照", str(device.available_umbrellas)))
     if isinstance(unlock, UnlockResult) and unlock.status == "succeeded":
         return Verdict(
-            "resolved", "查到伞桩开锁记录",
-            f"{device.station_name} 记录本次开锁成功。请检查雨伞有没有取出；若仍无法取出，可以提供设备编号复核。",
+            "resolved", "请检查取伞口",
+            f"抱歉，耽误您借伞了。{scope.station_name}的这次扫码已解锁，请检查能否取伞。",
             "设备记录开锁成功，取伞结果仍由现场确认。",
-            (*evidence, ("开锁记录", "成功")),
+            (("网点", scope.station_name),),
         )
-    status = "设备反馈开锁失败" if isinstance(unlock, UnlockResult) and unlock.status == "failed" else "本次扫码缺少开锁结果"
-    reply = f"{device.station_name} 设备{station_state}，库存快照显示 {device.available_umbrellas} 把，{status}，暂不能确认具体故障。"
-    if isinstance(alternative, NearbyBorrow) and alternative.available_umbrellas > 0:
-        reply += f"可前往约 {alternative.distance_m} 米外的 {alternative.station_name}，当前确认有 {alternative.available_umbrellas} 把可借。"
-        evidence = (*evidence, ("可借替代网点", f"{alternative.station_name} · {alternative.distance_m} 米"))
-    else:
-        reply += "请提供设备编号和大致扫码时间，便于继续核对。"
+    unlock_note = "设备反馈开锁失败" if isinstance(unlock, UnlockResult) and unlock.status == "failed" else "本次扫码缺少开锁结果"
+    device_note = f"设备{'在线' if device.online else '离线'}，库存快照 {device.available_umbrellas} 把。" if isinstance(device, DeviceHealth) else "设备状态未取得。"
+    report = reads.get("fault_report")
+    fault = report if isinstance(report, StationFaultRecord) else None
+    report_note = f"报修 {fault.id}，状态 {fault.status}，24 小时独立报告 {fault.reporter_count} 人。" if fault else "报修登记未成功。"
+    replacement = alternative.station_name if isinstance(alternative, NearbyBorrow) and alternative.available_umbrellas > 0 else None
+    reply, card = borrow_fault_reply(scope.station_name, fault, replacement)
     return Verdict(
-        "evidence_missing", "借伞故障原因待核实", reply,
-        "库存快照不能解释本次开锁，记录不足以确定故障原因。",
-        (*evidence, ("开锁记录", status)),
+        "evidence_missing", "设备故障反馈", reply, f"{unlock_note}。{device_note}{report_note}", customer_card=card,
     )

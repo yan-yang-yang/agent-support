@@ -16,11 +16,14 @@ from .models import (
     Order,
     Rental,
     Station,
+    StationFault,
+    StationFaultCreate,
     SupportDemoContext,
     SupportDemoProfile,
     SupportTicket,
     SupportTicketCreate,
 )
+from .station_faults import StationFaultStore
 
 
 SUPPORT_DEMO_REVIEW_NAMESPACE = uuid5(NAMESPACE_URL, "umbrella-support-demo-review")
@@ -31,7 +34,7 @@ class BusinessRecordNotFoundError(LookupError):
 
 
 class SeedStore:
-    def __init__(self, seed_path: Path) -> None:
+    def __init__(self, seed_path: Path, maintenance_database: Path | None = None) -> None:
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
         self._users: dict[str, dict[str, object]] = seed["users"]
         self._rentals: dict[str, dict[str, object]] = {
@@ -49,10 +52,14 @@ class SeedStore:
         self._tickets_by_id: dict[str, SupportTicket] = {}
         self._ticket_ids_by_key: dict[tuple[UUID, str], str] = {}
         self._ticket_lock = Lock()
+        self._faults = StationFaultStore(maintenance_database)
 
     @classmethod
-    def from_default_seed(cls) -> "SeedStore":
-        return cls(Path(__file__).with_name("seed.json"))
+    def from_default_seed(cls, maintenance_database: Path | None = None) -> "SeedStore":
+        return cls(Path(__file__).with_name("seed.json"), maintenance_database)
+
+    def close(self) -> None:
+        self._faults.close()
 
     def get_active_rental(self, user_id: str) -> Rental:
         template_user_id = self._resolve_user_id(user_id)
@@ -83,20 +90,25 @@ class SeedStore:
         station = self._stations.get(station_id)
         if station is None:
             raise BusinessRecordNotFoundError(f"Station not found: {station_id}")
-        return Station.model_validate(deepcopy(station))
+        return self._station(station, self._faults.open_statuses())
+
+    @staticmethod
+    def _station(raw: dict[str, object], statuses: dict[str, str]) -> Station:
+        return Station.model_validate({**raw, "maintenance_status": statuses.get(str(raw["id"]), "available")})
 
     def search_stations(self, query: str) -> list[Station]:
         def compact(value: str) -> str:
             return "".join(normalize("NFKC", value).casefold().split()).replace("出口", "口")
 
         text = compact(query)
+        statuses = self._faults.open_statuses()
         matched: dict[int, list[Station]] = {}
         for raw in self._stations.values():
             terms = (raw["id"], raw["name"], raw["address"], *raw.get("aliases", []))
             aliases = [compact(str(term)) for term in terms]
             score = max((len(alias) for alias in aliases if alias and alias in text), default=0)
             if score:
-                matched.setdefault(score, []).append(Station.model_validate(raw))
+                matched.setdefault(score, []).append(self._station(raw, statuses))
         return matched[max(matched)] if matched else []
 
     def find_nearby_stations(
@@ -108,17 +120,44 @@ class SeedStore:
         radius_m: int,
     ) -> list[Station]:
         matches: list[Station] = []
+        statuses = self._faults.open_statuses()
         for raw_station in self._stations.values():
-            station = Station.model_validate(deepcopy(raw_station))
+            station = self._station(raw_station, statuses)
             distance = round(self._distance_m(lat, lng, station.lat, station.lng))
             has_capacity = (
                 station.available_docks > 0
                 if purpose == "return"
                 else station.available_umbrellas > 0
             )
-            if station.online and has_capacity and distance <= radius_m:
+            if station.online and station.maintenance_status != "unavailable" and has_capacity and distance <= radius_m:
                 matches.append(station.model_copy(update={"distance_m": distance}))
         return sorted(matches, key=lambda station: station.distance_m or 0)
+
+    def report_station_fault(self, payload: StationFaultCreate) -> StationFault:
+        self._require_user(payload.user_id)
+        station = self.get_station(payload.station_id)
+        if payload.dry_run:
+            now = datetime.now(UTC)
+            return StationFault(
+                id="dry-run", station_id=station.id, station_name=station.name, status="suspected",
+                reporter_count=1, first_reported_at=now, last_reported_at=now,
+            )
+        _, separator, browser = payload.user_id.partition("~")
+        identity = f"browser:{browser}" if separator else f"user:{payload.user_id}"
+        fault = self._faults.report(payload.station_id, sha256(identity.encode()).hexdigest(), payload.request_id)
+        return self._fault(fault)
+
+    def list_station_faults(self) -> list[StationFault]:
+        return [self._fault(fault) for fault in self._faults.open_faults()]
+
+    def resolve_station_fault(self, fault_id: str) -> StationFault:
+        try:
+            return self._fault(self._faults.resolve(fault_id))
+        except LookupError as error:
+            raise BusinessRecordNotFoundError(str(error)) from error
+
+    def _fault(self, fault: dict) -> StationFault:
+        return StationFault.model_validate({**fault, "station_name": self._stations[fault["station_id"]]["name"]})
 
     def create_ticket(
         self, payload: SupportTicketCreate, *, idempotency_namespace: UUID = NAMESPACE_URL
@@ -160,6 +199,16 @@ class SeedStore:
         record = profile.evidence.get(evidence)
         if record is None:
             raise BusinessRecordNotFoundError("Support demo evidence not found")
+        if evidence == "nearby_borrow" and profile.context.station_id and record.get("station_id"):
+            suggested = self.get_station(str(record["station_id"]))
+            if not suggested.online or suggested.maintenance_status == "unavailable" or suggested.available_umbrellas == 0:
+                origin = self.get_station(profile.context.station_id)
+                nearby = self.find_nearby_stations(lat=origin.lat, lng=origin.lng, purpose="borrow", radius_m=3000)
+                alternative = next((station for station in nearby if station.id != origin.id), None)
+                if alternative is None:
+                    raise BusinessRecordNotFoundError("No usable replacement station")
+                return {"station_name": alternative.name, "available_umbrellas": alternative.available_umbrellas, "distance_m": alternative.distance_m}
+            return {key: value for key, value in record.items() if key != "station_id"}
         return deepcopy(record)
 
     def create_support_demo_review(self, user_id: str, subject_id: str) -> SupportTicket:

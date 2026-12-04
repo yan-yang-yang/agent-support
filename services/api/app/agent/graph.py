@@ -31,6 +31,8 @@ def build_support_graph(executor: ToolExecutor):
     async def plan_tool(state: AgentState) -> dict[str, object]:
         last_result = state.get("tool_results", [])[-1] if state.get("tool_results") else None
         if last_result and last_result["status"] != "success":
+            if state["scenario"] == "borrow_unavailable" and last_result["name"] in {"report_station_fault", "find_nearby_stations"}:
+                return {"planned_tool": None, "stage": "composing", "error_code": last_result.get("error_code")}
             return {
                 "planned_tool": None,
                 "stage": "fallback",

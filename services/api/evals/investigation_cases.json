@@ -32,17 +32,18 @@
   },
   {
     "id": "borrow-unavailable",
-    "description": "开锁记录不足时推荐确认可借的替代网点",
+    "description": "借伞异常时登记报修，向用户致歉并提供替代网点",
     "user_id": "demo-borrow-failure-user",
     "input": "科技园 A 口显示有伞，为什么扫码借不出来？",
     "expected_scenario": "borrow_unavailable",
     "expected_outcome": "evidence_missing",
     "expected_safe_fallback": true,
-    "expected_tool_count": 4,
-    "required_tools": ["get_support_demo_context", "get_device_health", "get_unlock_result", "find_verified_borrow_station"],
+    "expected_tool_count": 5,
+    "required_tools": ["get_support_demo_context", "get_device_health", "get_unlock_result", "find_verified_borrow_station", "report_station_fault"],
     "forbidden_tools": ["get_payment_ledger", "create_support_demo_review"],
     "reply_checks": [
-      { "label": "缺少证据不齐全的说明", "pattern": "缺少开锁结果|暂不能确认" },
+      { "label": "缺少致歉与报修处理说明", "pattern": "抱歉.*疑似故障.*运营" },
+      { "label": "向用户暴露了内部研判", "pattern": "证据不足|开锁结果|库存快照", "expect": "absent" },
       { "label": "缺少已核实的替代网点", "pattern": "科技园 B 口" }
     ]
   }

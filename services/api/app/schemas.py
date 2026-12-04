@@ -5,6 +5,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .tools.types import StationFaultRecord
+
+
+LEGACY_BORROW_REPLY = "抱歉，耽误您借伞了。如果设备仍无法使用，请再反馈网点，以便登记处理。"
 
 class ConversationDTO(BaseModel):
     id: str
@@ -22,6 +26,19 @@ class MessageDTO(BaseModel):
     content: str
     created_at: datetime
     card: dict[str, Any] | None = None
+
+    def for_customer(self) -> "MessageDTO":
+        card = self.card or {}
+        if (card.get("case") == "borrow_unavailable" and card.get("outcome") == "evidence_missing") or (
+            card.get("kind") == "stations" and card.get("sourceStationId")
+        ):
+            return self.model_copy(update={"content": LEGACY_BORROW_REPLY, "card": None})
+        return self
+
+
+class StationFaultDTO(StationFaultRecord):
+    first_reported_at: datetime
+    last_reported_at: datetime
 
 
 class CreateConversationRequest(BaseModel):

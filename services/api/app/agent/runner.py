@@ -108,7 +108,9 @@ class AgentRunner:
                 reason = "待确认推测的网点" if card.get("candidateIds") else "缺少网点信息"
             decision = TraceDecision("needs_clarification", reason, 0)
         elif current["scenario"] == "borrow_unavailable" and not current.get("safe_fallback"):
-            decision = TraceDecision("evidence_missing", "已定位网点，缺少本次扫码的开锁结果", 0)
+            report = next((result.get("data") for result in current["tool_results"] if result["name"] == "report_station_fault"), None)
+            note = f"报修 {report['id']}，状态 {report['status']}，24 小时独立报告 {report['reporter_count']} 人。" if report else "报修登记未成功。"
+            decision = TraceDecision("evidence_missing", f"已定位网点，缺少本次扫码的开锁结果。{note}", 0)
         yield AgentCompletedEvent(
             AgentResult(
                 scenario=current["scenario"],

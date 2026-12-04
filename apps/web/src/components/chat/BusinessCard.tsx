@@ -3,7 +3,7 @@ import { ClipboardCheck, Clock3, Info, MapPin, Navigation, ReceiptText } from "l
 import { ClarificationCard } from "@/components/chat/ClarificationCard"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import type { BusinessCardData, InvestigationCardData } from "@/types/chat"
+import type { BusinessCardData, InvestigationCardData, MaintenanceReportCardData } from "@/types/chat"
 
 interface BusinessCardProps {
   data: BusinessCardData
@@ -16,8 +16,14 @@ const REVIEW_CONFIRMATION_TEXT = "确认提交复核"
 const investigationStatus: Record<InvestigationCardData["outcome"], { label: string; className: string }> = {
   review_available: { label: "可申请复核", className: "bg-[#fff4e5] text-[#9d5f06]" },
   resolved: { label: "已查明", className: "bg-[#eaf4ff] text-primary" },
-  evidence_missing: { label: "证据不足", className: "bg-[#f4f7f9] text-[#5e6b78]" },
+  evidence_missing: { label: "待核实", className: "bg-[#f4f7f9] text-[#5e6b78]" },
   review_submitted: { label: "已提交复核", className: "bg-[#e8f7f4] text-[#106b57]" },
+}
+const maintenanceStatus: Record<MaintenanceReportCardData["status"], { label: string; className: string }> = {
+  suspected: { label: "疑似故障 · 待检修", className: "bg-[#fff4e5] text-[#9d5f06]" },
+  unavailable: { label: "暂时停用 · 待维修", className: "bg-[#fff4e5] text-[#9d5f06]" },
+  resolved: { label: "已处理", className: "bg-[#e8f7f4] text-[#106b57]" },
+  not_recorded: { label: "待重新提交", className: "bg-[#f4f7f9] text-[#5e6b78]" },
 }
 
 export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled }: BusinessCardProps) {
@@ -26,6 +32,24 @@ export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled 
   }
   if (data.kind === "stations" && data.stations.length === 0) {
     return null
+  }
+
+  if (data.kind === "maintenance_report") {
+    const status = maintenanceStatus[data.status]
+    return (
+      <Card>
+        <CardContent>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <ClipboardCheck aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              设备反馈
+            </h3>
+            <span className={`rounded-md px-2 py-0.5 text-xs font-medium ${status.className}`}>{status.label}</span>
+          </div>
+          {data.station ? <p className="mt-2 text-sm text-[#5e6b78]">{data.station}</p> : null}
+        </CardContent>
+      </Card>
+    )
   }
 
   if (data.kind === "investigation") {
@@ -83,7 +107,7 @@ export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled 
           <div className="my-3 h-px bg-border" />
           <div className="flex items-start gap-2.5 rounded-xl bg-[#eaf4ff] p-3 text-[13px] font-medium leading-[19px]">
             <Info className="mt-0.5 size-4 shrink-0 text-primary" />
-            <span>请用力推入伞桩并等待提示音；若当前网点已满，可查询附近有空位的网点。</span>
+            <span>{data.returnTip ?? "请用力推入伞桩并等待提示音；若当前网点已满，可查询附近有空位的网点。"}</span>
           </div>
         </CardContent>
       </Card>

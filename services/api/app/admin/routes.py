@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import hmac
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from ..business import BusinessGateway, BusinessGatewayError
 from ..evals.history import EvalHistory, EvalRun, EvalRunSummary
 from ..model_gateway.protocol import ModelGateway
 from ..observability.repository import TraceRepository
 from ..observability.types import TraceStatus
-from ..schemas import TraceDetailDTO
+from ..schemas import StationFaultDTO, TraceDetailDTO
 from .metrics import AdminTraceQueries
 from .model_test import create_model_test_router
 
@@ -19,6 +21,7 @@ def create_admin_router(
     repository: TraceRepository,
     eval_history: EvalHistory,
     model_test_gateway: ModelGateway,
+    business_gateway: BusinessGateway,
 ) -> APIRouter:
     token_bytes = token.encode()
     if len(token_bytes) < 32 or not token.isascii() or any(char.isspace() for char in token):
@@ -64,6 +67,22 @@ def create_admin_router(
         if detail is None:
             raise HTTPException(404, "Trace 不存在", headers=no_cache)
         return TraceDetailDTO.model_validate(detail)
+
+    @router.get("/station-faults", response_model=list[StationFaultDTO])
+    async def station_faults() -> list[StationFaultDTO]:
+        try:
+            faults = await business_gateway.list_station_faults()
+        except BusinessGatewayError as error:
+            raise HTTPException(502, "报修列表暂时无法读取", headers=no_cache) from error
+        return [StationFaultDTO.model_validate(fault) for fault in faults]
+
+    @router.post("/station-faults/{fault_id}/resolve", response_model=StationFaultDTO)
+    async def resolve_station_fault(fault_id: UUID) -> StationFaultDTO:
+        try:
+            fault = await business_gateway.resolve_station_fault(str(fault_id))
+        except BusinessGatewayError as error:
+            raise HTTPException(502, "维修状态暂时无法更新", headers=no_cache) from error
+        return StationFaultDTO.model_validate(fault)
 
     @router.get("/eval-runs", response_model=list[EvalRunSummary])
     async def eval_runs(limit: int = Query(default=30, ge=1, le=100)) -> list[EvalRunSummary]:

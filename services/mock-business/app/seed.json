@@ -81,7 +81,8 @@
         "context": {
           "scenario": "borrow_unavailable",
           "subject_id": "DEMO-BORROW-001",
-          "station_name": "科技园 A 口"
+          "station_name": "科技园 A 口",
+          "station_id": "station-tech-a"
         },
         "evidence": {
           "device_health": {
@@ -91,6 +92,7 @@
           },
           "unlock_result": {"status": "missing"},
           "nearby_borrow": {
+            "station_id": "station-tech-b",
             "station_name": "科技园 B 口",
             "available_umbrellas": 3,
             "distance_m": 180

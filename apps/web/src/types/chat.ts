@@ -13,6 +13,7 @@ export interface ActiveRentalCardData {
   station: string
   fee: string
   status: string
+  returnTip?: string
 }
 
 export interface BillingCardData {
@@ -43,6 +44,12 @@ export interface InvestigationCardData {
   ticketId?: string
 }
 
+export interface MaintenanceReportCardData {
+  kind: "maintenance_report"
+  station?: string
+  status: "suspected" | "unavailable" | "resolved" | "not_recorded"
+}
+
 export interface ClarificationOption {
   label: string
   reply: string
@@ -60,7 +67,7 @@ export interface ClarificationCardData {
   alternative?: ClarificationOption
 }
 
-export type BusinessCardData = ActiveRentalCardData | BillingCardData | StationCardData | InvestigationCardData | ClarificationCardData
+export type BusinessCardData = ActiveRentalCardData | BillingCardData | StationCardData | InvestigationCardData | ClarificationCardData | MaintenanceReportCardData
 
 export interface ChatMessage {
   id: string

@@ -148,9 +148,13 @@ def _borrow_tool(state: AgentState) -> PlannedTool | None:
                 return {"name": "search_stations", "arguments": {"query": previous}}
 
     candidates = borrow_candidates(state)
-    if not borrow_location_confirmed(state, candidates) or _result(state, "find_nearby_stations") is not None:
+    if not borrow_location_confirmed(state, candidates) or state["tool_call_count"] >= state["max_tool_calls"]:
         return None
     station = candidates[0]
+    if _result(state, "report_station_fault") is None:
+        return {"name": "report_station_fault", "arguments": {"station_id": station["id"]}}
+    if _result(state, "find_nearby_stations") is not None:
+        return None
     return {
         "name": "find_nearby_stations",
         "arguments": {"lat": station["lat"], "lng": station["lng"], "purpose": "borrow", "radius_m": 3000},

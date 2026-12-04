@@ -12,6 +12,7 @@ ToolName: TypeAlias = Literal[
     "get_order_billing",
     "get_station_status",
     "search_stations",
+    "report_station_fault",
     "find_nearby_stations",
     "create_support_ticket",
 ]
@@ -67,6 +68,7 @@ TOOL_ARGUMENT_MODELS: dict[str, type[StrictArguments]] = {
     "get_order_billing": GetOrderBillingArguments,
     "get_station_status": GetStationStatusArguments,
     "search_stations": SearchStationsArguments,
+    "report_station_fault": GetStationStatusArguments,
     "find_nearby_stations": FindNearbyStationsArguments,
     "create_support_ticket": CreateSupportTicketArguments,
 }
@@ -110,6 +112,15 @@ class StationRecord(BaseModel):
     available_docks: int
     updated_at: str | None = None
     distance_m: int | None = None
+    maintenance_status: Literal["available", "suspected", "unavailable"] = "available"
+
+
+class StationFaultRecord(BaseModel):
+    id: str
+    station_id: str
+    station_name: str
+    status: Literal["suspected", "unavailable", "resolved"]
+    reporter_count: int = Field(ge=0)
 
 
 class SupportTicketRecord(BaseModel):

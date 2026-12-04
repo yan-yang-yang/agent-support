@@ -97,8 +97,19 @@ export interface EvalDetail extends EvalRun {
   }[]
 }
 
-export async function adminGet<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
+export interface StationFault {
+  id: string
+  station_id: string
+  station_name: string
+  status: "suspected" | "unavailable" | "resolved"
+  reporter_count: number
+  first_reported_at: string
+  last_reported_at: string
+}
+
+async function adminRequest<T>(path: string, token: string, method: "GET" | "POST", signal?: AbortSignal): Promise<T> {
   const response = await fetch(`/api/v1/admin${path}`, {
+    method,
     headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
     credentials: "omit",
     cache: "no-store",
@@ -111,6 +122,14 @@ export async function adminGet<T>(path: string, token: string, signal?: AbortSig
     throw new Error("未收到管理 API 的 JSON 响应，请检查服务代理。")
   }
   return response.json() as Promise<T>
+}
+
+export function adminGet<T>(path: string, token: string, signal?: AbortSignal): Promise<T> {
+  return adminRequest<T>(path, token, "GET", signal)
+}
+
+export function adminPost<T>(path: string, token: string): Promise<T> {
+  return adminRequest<T>(path, token, "POST")
 }
 
 type Result<T> = { data: T; error?: never } | { data?: never; error: string }
