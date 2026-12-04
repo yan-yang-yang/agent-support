@@ -14,6 +14,7 @@ from ..model_gateway.types import ModelMessage, ModelRequest, TextDelta
 from ..observability.types import TraceDecision
 from ..tools.repository import ToolCallRepository
 from ..tools.types import ToolContext, ToolResult
+from .clarification import TENTATIVE_LOCATION, choice_id, station_confirmation, station_key
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
 from .investigation_evidence import (
     TOOL_MODELS, TOOL_NAMES, TOOL_REASONS, Investigation, Review, Scope,
@@ -56,9 +57,16 @@ class InvestigationRunner:
             yield event
         scope = reads["scope"]
         if not isinstance(scope, Scope) or scope.scenario != scenario:
+            if scenario == "borrow_unavailable":
+                yield self._confirm_station_location(None, calls)
+                return
             yield self._completed(scenario, missing(scenario), calls, rounds)
             return
-        if not matches_scope(scope, question, prior_user_messages):
+        card = previous_card or {}
+        selected_station = scenario == "borrow_unavailable" and (
+            card.get("demoSubjectId") == scope.subject_id and choice_id(question, card, "borrow_unavailable") == scope.subject_id
+        )
+        if not selected_station and not matches_scope(scope, question, prior_user_messages):
             yield AgentCompletedEvent(AgentResult(
                 scenario=scenario, verified_response="", card=None,
                 executed_tools=tuple(call.name for call in calls),
@@ -66,6 +74,12 @@ class InvestigationRunner:
                 safe_fallback=False, error_code="SUBJECT_MISMATCH",
             ))
             return
+        if scenario == "borrow_unavailable":
+            same_confirmed_station = card.get("confirmedSubjectId") == scope.subject_id
+            explicitly_named = station_key(scope.station_name) in station_key(question) and not TENTATIVE_LOCATION.search(question)
+            if not (selected_station or same_confirmed_station or explicitly_named):
+                yield self._confirm_station_location(scope, calls)
+                return
 
         while len(calls) < limit:
             allowed = available_tools(scenario, reads)[:limit - len(calls)]
@@ -91,6 +105,18 @@ class InvestigationRunner:
         if available_tools(scenario, reads):
             note += " 已达到本轮只读工具上限。"
         yield self._completed(scenario, verdict, calls, rounds, scope.subject_id, note=note)
+
+    @staticmethod
+    def _confirm_station_location(scope: Scope | None, calls: list[ToolResult]) -> AgentCompletedEvent:
+        card = station_confirmation([{"id": scope.subject_id, "name": scope.station_name}] if scope else [])
+        if scope:
+            card["demoSubjectId"] = scope.subject_id
+        return AgentCompletedEvent(AgentResult(
+            scenario="borrow_unavailable", verified_response=card["prompt"], card=card,
+            executed_tools=tuple(call.name for call in calls), tool_results=tuple(call.to_state() for call in calls),
+            safe_fallback=False, error_code=None,
+            decision=TraceDecision("needs_clarification", "待确认推测的网点" if scope else "缺少网点信息", 0),
+        ))
 
     async def _plan(
         self, scenario: Investigation, question: str, context: ToolContext,
@@ -221,8 +247,8 @@ class InvestigationRunner:
                 "kind": "investigation", "case": scenario, "outcome": verdict.outcome, "title": verdict.title,
                 "facts": [{"label": label, "value": value} for label, value in verdict.facts],
             }
-            if subject_id and scenario != "borrow_unavailable":
-                card["orderId"] = subject_id
+            if subject_id:
+                card["confirmedSubjectId" if scenario == "borrow_unavailable" else "orderId"] = subject_id
             if ticket_id:
                 card["ticketId"] = ticket_id
         safe_fallback = verdict.outcome in {"evidence_missing", "confirmation_required"}

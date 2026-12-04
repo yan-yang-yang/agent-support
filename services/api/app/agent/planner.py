@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from .clarification import BORROW_REFERENCE, FOLLOW_UP, LOCATION_CUE, choice_id, select_order
+from .clarification import (
+    BORROW_REFERENCE, FOLLOW_UP, LOCATION_CUE, TENTATIVE_LOCATION,
+    choice_id, is_clarification, rejects_station, select_order,
+)
 from .state import AgentState, PlannedTool
 
 
@@ -124,7 +127,11 @@ def _nearby_tool(state: AgentState) -> PlannedTool | None:
 def _borrow_tool(state: AgentState) -> PlannedTool | None:
     text = state["user_message"]
     previous_card = state.get("previous_card") or {}
-    station_id = choice_id(text, previous_card, "borrow_unavailable")
+    if rejects_station(text, previous_card):
+        return None
+
+    pending = is_clarification(previous_card, "borrow_unavailable")
+    station_id = None if previous_card.get("demoSubjectId") else choice_id(text, previous_card, "borrow_unavailable")
     if not station_id and (FOLLOW_UP.search(text) or BORROW_REFERENCE.search(text)) and not LOCATION_CUE.search(text):
         station_id = previous_card.get("sourceStationId")
     if station_id and _result(state, "get_station_status") is None:
@@ -135,13 +142,13 @@ def _borrow_tool(state: AgentState) -> PlannedTool | None:
         if not searches:
             return {"name": "search_stations", "arguments": {"query": text}}
         prior_messages = state.get("prior_user_messages", [])
-        if len(searches) == 1 and not searches[0]["data"] and not LOCATION_CUE.search(text) and prior_messages:
+        if not pending and len(searches) == 1 and not searches[0]["data"] and not LOCATION_CUE.search(text) and prior_messages:
             previous = prior_messages[-1]
             if previous != text and LOCATION_CUE.search(previous):
                 return {"name": "search_stations", "arguments": {"query": previous}}
 
     candidates = borrow_candidates(state)
-    if len(candidates) != 1 or _result(state, "find_nearby_stations") is not None:
+    if not borrow_location_confirmed(state, candidates) or _result(state, "find_nearby_stations") is not None:
         return None
     station = candidates[0]
     return {
@@ -154,7 +161,16 @@ def borrow_candidates(state: AgentState) -> list[dict[str, Any]]:
     if status := _result(state, "get_station_status"):
         return [status["data"]]
     search = _result(state, "search_stations")
-    return search["data"] if search else []
+    return search["data"][:5] if search else []
+
+
+def borrow_location_confirmed(state: AgentState, candidates: list[dict[str, Any]]) -> bool:
+    if len(candidates) != 1:
+        return False
+    if _result(state, "get_station_status"):
+        return True
+    searches = [result for result in state["tool_results"] if result["name"] == "search_stations"]
+    return len(searches) == 1 and not TENTATIVE_LOCATION.search(state["user_message"])
 
 
 def _needs_ticket(text: str, scenario: str) -> bool:

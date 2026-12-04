@@ -1,5 +1,6 @@
 import { ClipboardCheck, Clock3, Info, MapPin, Navigation, ReceiptText } from "lucide-react"
 
+import { ClarificationCard } from "@/components/chat/ClarificationCard"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import type { BusinessCardData, InvestigationCardData } from "@/types/chat"
@@ -7,6 +8,7 @@ import type { BusinessCardData, InvestigationCardData } from "@/types/chat"
 interface BusinessCardProps {
   data: BusinessCardData
   onRequestReview?: (text: string) => void
+  onClarify?: (text: string) => void
   reviewDisabled?: boolean
 }
 
@@ -18,8 +20,11 @@ const investigationStatus: Record<InvestigationCardData["outcome"], { label: str
   review_submitted: { label: "已提交复核", className: "bg-[#e8f7f4] text-[#106b57]" },
 }
 
-export function BusinessCard({ data, onRequestReview, reviewDisabled }: BusinessCardProps) {
-  if (data.kind === "clarification" || (data.kind === "stations" && data.stations.length === 0)) {
+export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled }: BusinessCardProps) {
+  if (data.kind === "clarification") {
+    return <ClarificationCard data={data} onReply={onClarify} />
+  }
+  if (data.kind === "stations" && data.stations.length === 0) {
     return null
   }
 

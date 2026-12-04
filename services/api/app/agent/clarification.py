@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from unicodedata import normalize
 from zoneinfo import ZoneInfo
 
 from .state import AgentState
@@ -20,6 +21,30 @@ LOCATION_CUE = re.compile(
     r"网点.*[：:]|[东南西北](?:门|口)|桶身编号|设备编号|新[的个]桶|另一个桶|换了.{0,5}桶|"
     r"[\u4e00-\u9fff]{2,}(?:路|街|站|广场|商场|大厦)", re.I
 )
+TENTATIVE_LOCATION = re.compile(r"附近|旁边|可能|好像|应该|是不是|不确定|不记得|大概|不是")
+STATION_ACCEPT = {"是", "是的", "对", "对的", "没错", "确认", "是这个网点", "就是这个网点", "就在那里"}
+STATION_REJECT = {"不是", "不是这里", "不在这里", "不是这个网点", "换个网点", "都不是", "换个位置"}
+
+
+def is_clarification(card: dict[str, Any], case: str) -> bool:
+    return card.get("kind") == "clarification" and card.get("case") == case
+
+
+def station_key(text: str) -> str:
+    return "".join(normalize("NFKC", text).casefold().replace("站", "").replace("出口", "口").split())
+
+
+def _short_reply(text: str) -> str:
+    return "".join(text.split()).rstrip("。.!！")
+
+
+def rejects_station(text: str, card: dict[str, Any]) -> bool:
+    return is_clarification(card, "borrow_unavailable") and _short_reply(text) in STATION_REJECT
+
+
+def is_station_choice_reply(text: str) -> bool:
+    reply = _short_reply(text)
+    return reply in STATION_ACCEPT or reply in STATION_REJECT
 
 
 def order_id_hints(text: str) -> set[str]:
@@ -27,13 +52,19 @@ def order_id_hints(text: str) -> set[str]:
 
 
 def choice_id(text: str, card: dict[str, Any], case: str) -> str | None:
-    if card.get("kind") != "clarification" or card.get("case") != case:
+    if not is_clarification(card, case):
         return None
-    match = ORDINAL.fullmatch("".join(text.split()))
+    candidates = card.get("candidateIds", [])
+    reply = _short_reply(text)
+    if case == "borrow_unavailable" and len(candidates) == 1:
+        proposed = card.get("stationName", "")
+        named = re.sub(r"^(?:是的[，,]?|是|就在|在)", "", reply)
+        if reply in STATION_ACCEPT or (proposed and station_key(named) == station_key(proposed)):
+            return candidates[0]
+    match = ORDINAL.fullmatch(reply)
     if not match:
         return None
     index = "一二三四五".index(match[1].replace("两", "二")) if not match[1].isdigit() else int(match[1]) - 1
-    candidates = card.get("candidateIds", [])
     return candidates[index] if index < len(candidates) else None
 
 
@@ -119,5 +150,32 @@ def _by_order_time(text: str, orders: list[dict[str, Any]]) -> tuple[list[dict[s
     return matches, True
 
 
-def clarification_card(case: str, candidates: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"kind": "clarification", "case": case, "candidateIds": [candidate["id"] for candidate in candidates]}
+def clarification_card(
+    case: str, title: str, prompt: str, candidate_ids: list[str], options: list[dict[str, str]], *, hint: str = "",
+) -> dict[str, Any]:
+    return {
+        "kind": "clarification", "case": case, "title": title, "prompt": prompt,
+        "candidateIds": candidate_ids, "options": options, "hint": hint,
+    }
+
+
+def station_confirmation(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    case, title = "borrow_unavailable", "确认网点"
+    if not candidates:
+        return clarification_card(case, title, "扫码失败的伞桶在哪个网点？", [], [], hint="发网点名、地标或桶身编号。")
+
+    ids = [item["id"] for item in candidates]
+    if len(candidates) == 1:
+        name = candidates[0]["name"]
+        return {
+            **clarification_card(case, title, f"是{name}的伞桶吗？", ids, [
+                {"label": "是，这个网点", "reply": "是这个网点"},
+            ]),
+            "stationName": name,
+            "alternative": {"label": "换个网点", "reply": "换个网点"},
+        }
+    options = [{"label": item["name"], "reply": f"第{index}个"} for index, item in enumerate(candidates, start=1)]
+    return {
+        **clarification_card(case, title, "是哪个网点的伞桶？", ids, options),
+        "alternative": {"label": "都不是", "reply": "换个网点"},
+    }

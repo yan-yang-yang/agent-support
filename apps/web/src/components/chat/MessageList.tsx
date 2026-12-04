@@ -6,14 +6,15 @@ import type { ChatMessage } from "@/types/chat"
 
 interface MessageListProps {
   messages: ChatMessage[]
-  onRequestReview: (text: string) => void
-  reviewDisabled: boolean
+  onReply: (text: string) => void
+  replyDisabled: boolean
 }
 
-export function MessageList({ messages, onRequestReview, reviewDisabled }: MessageListProps) {
+export function MessageList({ messages, onReply, replyDisabled }: MessageListProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const stickToBottomRef = useRef(true)
   const reviewMessageId = latestReviewCandidate(messages)
+  const latestMessage = messages[messages.length - 1]
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -41,7 +42,7 @@ export function MessageList({ messages, onRequestReview, reviewDisabled }: Messa
           ) : (
             <article key={message.id} className="max-w-[92%] animate-message-in space-y-3" aria-live="off">
               {message.progress ? <ProgressStrip steps={message.progress} /> : null}
-              {message.content ? (
+              {message.card?.kind === "clarification" && message.card.prompt ? null : message.content ? (
                 <div className="inline-block rounded-[18px] rounded-bl-[4px] border border-border bg-white px-4 py-3 text-[15px] leading-[23px] text-foreground shadow-sm">
                   {message.content}
                   {message.streaming ? <span className="ml-1 inline-block h-[15px] w-[3px] animate-cursor bg-primary align-middle" /> : null}
@@ -56,8 +57,9 @@ export function MessageList({ messages, onRequestReview, reviewDisabled }: Messa
               {message.card ? (
                 <BusinessCard
                   data={message.card}
-                  onRequestReview={message.id === reviewMessageId ? onRequestReview : undefined}
-                  reviewDisabled={reviewDisabled}
+                  onRequestReview={message.id === reviewMessageId ? onReply : undefined}
+                  onClarify={message === latestMessage && !replyDisabled && !message.streaming ? onReply : undefined}
+                  reviewDisabled={replyDisabled}
                 />
               ) : null}
               {!message.streaming && message.content ? (

@@ -2,11 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal
-from unicodedata import normalize
 
 from pydantic import AwareDatetime, BaseModel, NonNegativeInt
 
-from .clarification import LOCATION_CUE, order_id_hints
+from .clarification import LOCATION_CUE, choice_id, is_clarification, order_id_hints, station_key
 from .router import route_scenario
 
 
@@ -131,6 +130,11 @@ def investigation_for(user_id: str, text: str, previous_card: dict | None = None
         if any(word in compact for word in ("扣了两次", "扣了2次", "扣了两笔", "重复扣", "两笔扣款", "两次扣款")):
             return scenario
     elif scenario == "borrow_unavailable":
+        card = previous_card or {}
+        if is_clarification(card, "borrow_unavailable"):
+            if card.get("demoSubjectId") and choice_id(text, card, "borrow_unavailable") == card["demoSubjectId"]:
+                return scenario
+            return None
         if route_scenario(text) == "borrow_unavailable":
             return scenario
     if scenario and previous_card and previous_card.get("case") == scenario and compact in {
@@ -145,8 +149,8 @@ def matches_scope(scope: Scope, text: str, prior_user_messages: tuple[str, ...])
         order_ids = order_id_hints(text)
         return not order_ids or order_ids == {scope.subject_id.upper()}
 
-    name = "".join(normalize("NFKC", scope.station_name).casefold().replace("站", "").split())
-    current = "".join(normalize("NFKC", text).casefold().replace("站", "").split())
+    name = station_key(scope.station_name)
+    current = station_key(text)
     previous = prior_user_messages[-1] if prior_user_messages else ""
     # A location in this message takes precedence over the immediately preceding turn.
     if name in current:
@@ -154,8 +158,7 @@ def matches_scope(scope: Scope, text: str, prior_user_messages: tuple[str, ...])
     if LOCATION_CUE.search(text) or (name.endswith("口") and len(name) > 2 and name[:-2] in current):
         return False
     if LOCATION_CUE.search(previous):
-        prior = "".join(normalize("NFKC", previous).casefold().replace("站", "").split())
-        return name in prior
+        return name in station_key(previous)
     return True
 
 

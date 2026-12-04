@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from .clarification import clarification_card, select_order
-from .planner import borrow_candidates
+from .clarification import clarification_card, select_order, station_confirmation
+from .planner import borrow_candidates, borrow_location_confirmed
 from .state import AgentState
 
 
@@ -66,14 +66,15 @@ def _compose_billing(state: AgentState) -> tuple[str, dict[str, Any] | None]:
     if not billing:
         choices = candidates if can_select and candidates else []
         if len(choices) > 1:
-            options = "\n".join(
-                f"{index}. {order['id']} · {_display_time(order['started_at']) if order.get('started_at') else '借伞时间暂无'}"
+            options = [
+                {"label": _display_time(order["started_at"]) if order.get("started_at") else order["id"],
+                 "detail": order["id"] if order.get("started_at") else "", "reply": f"第{index}笔"}
                 for index, order in enumerate(choices, start=1)
-            )
-            reply = f"我查到你有几笔可能相关的订单，请问是哪一笔？可以回复序号、订单号或大致借伞时间。\n{options}"
+            ]
+            card = clarification_card("billing_dispute", "确认订单", "要查哪笔订单？", [order["id"] for order in choices], options)
         else:
-            reply = "暂时没能定位你说的那笔订单。可以发一下订单号，或告诉我大概是哪天几点借的伞吗？"
-        return reply, clarification_card("billing_dispute", choices)
+            card = clarification_card("billing_dispute", "确认订单", "要查哪笔订单？", [], [], hint="发订单号或大致借伞时间。")
+        return card["prompt"], card
     order = candidates[0]
     amounts = {item["code"]: float(item["amount"]) for item in billing["items"]}
     ticket = _data(state, "create_support_ticket")
@@ -108,13 +109,9 @@ def _compose_nearby(state: AgentState) -> tuple[str, dict[str, Any] | None]:
 
 def _compose_borrow(state: AgentState) -> tuple[str, dict[str, Any]]:
     candidates = borrow_candidates(state)
-    if len(candidates) != 1:
-        if candidates:
-            options = "、".join(f"{index}. {station['name']}" for index, station in enumerate(candidates, start=1))
-            reply = f"我可以帮你查扫码借伞。找到几个可能的网点，{options}。是哪个网点的伞桶？"
-        else:
-            reply = "我来帮你查这个桶。它在哪个网点？发网点名、附近地标，或者桶身上的设备编号都可以。"
-        return reply, clarification_card("borrow_unavailable", candidates)
+    if not borrow_location_confirmed(state, candidates):
+        card = station_confirmation(candidates)
+        return card["prompt"], card
 
     station = candidates[0]
     nearby = [item for item in (_data(state, "find_nearby_stations") or [])

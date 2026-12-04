@@ -210,7 +210,8 @@ async def _stream_support_reply(
     )
     response_parts: list[str] = []
     model_fallback_reason = None
-    if agent_result.decision and agent_result.decision.outcome == "needs_clarification":
+    clarification = agent_result.decision and agent_result.decision.outcome == "needs_clarification"
+    if clarification:
         response_parts.append(verified_response)
     else:
         try:
@@ -237,8 +238,9 @@ async def _stream_support_reply(
                 "VERIFIED_REPLY_FALLBACK" if assistant_response else "MODEL_NO_TEXT_OUTPUT"
             )
             assistant_response = verified_response
-        for offset in range(0, len(assistant_response), 8):
-            yield encode_sse("assistant.delta", {"delta": assistant_response[offset:offset + 8]})
+        if not clarification:
+            for offset in range(0, len(assistant_response), 8):
+                yield encode_sse("assistant.delta", {"delta": assistant_response[offset:offset + 8]})
     elif not assistant_response:
         model_fallback_reason = model_fallback_reason or "MODEL_NO_TEXT_OUTPUT"
         assistant_response = verified_response

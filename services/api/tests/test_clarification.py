@@ -37,6 +37,9 @@ class ClarificationBusiness:
         assert purpose == "borrow" and (lat, lng) in {(30.27, 120.15), (30.28, 120.16)}
         return self.stations
 
+    async def get_station_status(self, station_id):
+        return next(station for station in self.stations if station["id"] == station_id)
+
 
 @pytest.fixture
 def chat(tmp_path):
@@ -59,7 +62,7 @@ def test_unspecified_scan_failure_asks_for_location_then_uses_reply(chat):
     assert trace["trace"]["scenario"] == "borrow_unavailable"
     assert trace["decision"]["outcome"] == "needs_clarification"
     assert trace["trace"]["model_call_count"] == 0
-    assert "网点" in question["content"] and "桶身" in question["content"]
+    assert "网点" in question["content"] and "桶身" in question["card"]["hint"]
     assert not any(span["name"] == "find_nearby_stations" for span in trace["tool_spans"])
     reply, _ = send(conversation, "科技园 A 口那个")
     assert "科技园 A 口" in reply["content"] and "科技园 B 口" in reply["content"]
@@ -70,11 +73,17 @@ def test_scan_failure_uses_existing_location_and_asks_when_landmark_is_ambiguous
     send, new = chat
     conversation = new()
     send(conversation, "我刚到科技园 B 口")
-    reply, _ = send(conversation, "这个桶扫不上")
+    candidate, trace = send(conversation, "这个桶扫不上")
+    assert "科技园 B 口" in candidate["card"]["prompt"]
+    assert "find_nearby_stations" not in {span["name"] for span in trace["tool_spans"]}
+    reply, _ = send(conversation, "是")
     assert "科技园 B 口" in reply["content"] and "开锁" in reply["content"]
-    question, _ = send(new(), "科技园的桶扫码失败")
-    assert "科技园 A 口" in question["content"] and "科技园 B 口" in question["content"]
+    ambiguous = new()
+    question, _ = send(ambiguous, "科技园的桶扫码失败")
+    assert [option["label"] for option in question["card"]["options"]] == ["科技园 A 口", "科技园 B 口"]
     assert question["content"].endswith("？")
+    selected, _ = send(ambiguous, question["card"]["options"][1]["reply"])
+    assert "科技园 B 口" in selected["content"] and "开锁" in selected["content"]
 
 
 def test_billing_clarifies_which_owned_order_then_uses_time_in_short_reply(chat):
@@ -82,6 +91,8 @@ def test_billing_clarifies_which_owned_order_then_uses_time_in_short_reply(chat)
     conversation = new()
     reply, trace = send(conversation, "我的费用有问题")
     assert reply["card"]["kind"] == "clarification"
+    assert reply["card"]["prompt"] == "要查哪笔订单？"
+    assert len(reply["card"]["options"]) == 3
     assert {span["name"] for span in trace["tool_spans"]} == {"list_recent_orders"}
     answer, _ = send(conversation, "11月15日早上那单")
     assert answer["card"]["orderId"] == "US202611160083"
@@ -116,6 +127,6 @@ def test_billing_reuses_partial_clues_across_clarification_turns(chat):
     conversation = new()
     send(conversation, "我的费用有问题")
     question, _ = send(conversation, "11月15日那天")
-    assert "US202611160201" not in question["content"]
+    assert "US202611160201" not in question["card"]["candidateIds"]
     reply, _ = send(conversation, "上午那单")
     assert reply["card"]["orderId"] == "US202611160083"

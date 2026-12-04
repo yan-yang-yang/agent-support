@@ -102,7 +102,10 @@ class AgentRunner:
         card = current.get("card")
         decision = None
         if card and card.get("kind") == "clarification":
-            reason = "当前订单线索未能唯一匹配" if card["case"] == "billing_dispute" else "当前网点线索未能唯一匹配"
+            if card["case"] == "billing_dispute":
+                reason = "待确认要查询的订单"
+            else:
+                reason = "待确认推测的网点" if card.get("candidateIds") else "缺少网点信息"
             decision = TraceDecision("needs_clarification", reason, 0)
         elif current["scenario"] == "borrow_unavailable" and not current.get("safe_fallback"):
             decision = TraceDecision("evidence_missing", "已定位网点，缺少本次扫码的开锁结果", 0)

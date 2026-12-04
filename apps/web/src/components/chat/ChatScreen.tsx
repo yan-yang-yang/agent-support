@@ -47,8 +47,8 @@ export function ChatScreen() {
         ) : hasMessages ? (
           <MessageList
             messages={messages}
-            onRequestReview={sendMessage}
-            reviewDisabled={isStreaming || !activeConversationId}
+            onReply={sendMessage}
+            replyDisabled={isStreaming || !activeConversationId}
           />
         ) : (
           <div className="chat-scroll flex-1 overflow-y-auto px-4 pb-[108px] pt-6">

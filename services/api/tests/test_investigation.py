@@ -133,14 +133,40 @@ def test_review_requires_current_owned_conversation_and_explicit_confirmation(tm
     assert len(business.reviews) == 1
 
 
-def test_borrow_demo_matches_colloquial_scan_failure_to_owned_scan(tmp_path):
+def test_borrow_demo_confirms_the_inferred_station_before_checking_unlock(tmp_path):
     business = DemoBusiness()
     app = create_app(Settings(database_path=tmp_path / "demo.db", auth_required=True), business_gateway=business)
     with TestClient(app) as client:
         authenticate(client, "demo-borrow-failure-user")
-        message, trace = turn(client, open_conversation(client), "我这边有一个桶扫码失败了", "demo-scan-failure")
-    assert trace["trace"]["tool_call_count"] == 4
-    assert "科技园 A 口" in message["content"]
+        conversation = open_conversation(client)
+        question, trace = turn(client, conversation, "我这边有一个桶扫码失败了", "demo-scan-failure")
+        assert trace["decision"]["outcome"] == "needs_clarification"
+        assert trace["trace"]["tool_call_count"] == 1
+        assert question["card"]["kind"] == "clarification"
+        assert "科技园 A 口" in question["card"]["prompt"]
+        assert "科技园 B 口" not in question["content"]
+        assert business.reads == []
+
+        confirm = question["card"]["options"][0]["reply"]
+        _, other_trace = turn(client, open_conversation(client), confirm, "demo-scan-stale")
+        assert other_trace["trace"]["tool_call_count"] == 0
+        message, next_trace = turn(client, conversation, confirm, "demo-scan-confirmed")
+        assert next_trace["trace"]["tool_call_count"] == 4
+        assert "科技园 B 口" in message["content"]
+
+
+def test_borrow_demo_rejection_requests_another_location_without_checking_old_station(tmp_path):
+    business = DemoBusiness()
+    app = create_app(Settings(database_path=tmp_path / "demo.db", auth_required=True), business_gateway=business)
+    with TestClient(app) as client:
+        authenticate(client, "demo-borrow-failure-user")
+        conversation = open_conversation(client)
+        question, _ = turn(client, conversation, "我这边有一个桶扫码失败了", "demo-scan-reject-1")
+        answer, trace = turn(client, conversation, question["card"]["alternative"]["reply"], "demo-scan-reject-2")
+    assert answer["card"]["options"] == []
+    assert trace["trace"]["tool_call_count"] == 0
+    assert "科技园 A 口" not in answer["content"]
+    assert business.reads == []
 
 
 def test_order_demo_does_not_use_payment_evidence_when_explicit_order_disagrees(tmp_path):

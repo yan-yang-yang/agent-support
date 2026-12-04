@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .clarification import FOLLOW_UP, LOCATION_CUE, ORDINAL, order_id_hints
+from .clarification import FOLLOW_UP, LOCATION_CUE, ORDINAL, is_clarification, is_station_choice_reply, order_id_hints
 from .state import Scenario
 
 
@@ -28,6 +28,9 @@ def route_scenario(
     text: str, prior_user_messages: tuple[str, ...] = (), previous_card: dict[str, Any] | None = None,
 ) -> Scenario:
     compact = "".join(text.lower().split())
+    card = previous_card or {}
+    if is_station_choice_reply(text):
+        return "borrow_unavailable" if is_clarification(card, "borrow_unavailable") else "unknown"
     return_markers = ("还不了", "无法还", "不能还", "还伞失败", "插不进去", "插回", "归还失败", "还伞后")
     billing_markers = ("费用", "扣费", "扣款", "扣了", "计费", "金额", "退款", "多扣", "账单", "订单")
     nearby_markers = ("附近", "网点", "哪里能借", "哪里可以借", "哪里能还", "位置")
@@ -45,7 +48,6 @@ def route_scenario(
     if any(marker in compact for marker in billing_markers) or order_id_hints(text):
         return "billing_dispute"
 
-    card = previous_card or {}
     if card.get("kind") == "stations" and card.get("sourceStationId") and LOCATION_CUE.search(compact):
         if any(word in compact for word in ("其实", "说错", "换到", "换了")):
             return "borrow_unavailable"
