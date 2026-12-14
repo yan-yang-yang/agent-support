@@ -36,10 +36,10 @@ def cancelled(text: str) -> bool:
 
 def wants_review(state: AgentState) -> bool:
     text = state["user_message"]
-    if DECLINE.search(text) or cancelled(text):
+    if DECLINE.search(text) or cancelled(text) or state.get("clues", {}).get("decline"):
         return False
     card = state.get("previous_card") or {}
-    return bool(REQUEST.search(text) or (
+    return bool((state.get("resuming") and card.get("review")) or REQUEST.search(text) or (
         card.get("kind") == "clarification" and card.get("case") == state["scenario"] and card.get("reviewRequested")
     ))
 

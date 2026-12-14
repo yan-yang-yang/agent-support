@@ -3,7 +3,10 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from ..model_gateway.protocol import ModelGateway
 from ..observability.types import TraceDecision
+from ..tasks import PendingTask
+from .dialogue import TurnPlan, prepare_turn
 from ..tools.executor import ToolExecutor
 from ..tools.types import ToolContext
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
@@ -19,10 +22,22 @@ class AgentRunner:
     def __init__(
         self, *, executor: ToolExecutor, max_tool_calls: int = 6,
         investigation: InvestigationRunner | None = None,
+        intent_model: ModelGateway | None = None,
     ) -> None:
         self.max_tool_calls = max_tool_calls
         self._graph = build_support_graph(executor)
         self._investigation = investigation
+        self._intent_model = intent_model
+
+    async def prepare(
+        self, *, user_id: str, conversation_id: str, request_id: str, text: str,
+        prior: tuple[str, ...], previous_card: dict | None, tasks: list[PendingTask],
+    ) -> TurnPlan:
+        return await prepare_turn(
+            user_id=user_id, conversation_id=conversation_id, request_id=request_id,
+            text=text, prior=prior, previous_card=previous_card, tasks=tasks,
+            gateway=self._intent_model, allow_investigation=self._investigation is not None,
+        )
 
     def progress_labels(
         self,
@@ -46,7 +61,14 @@ class AgentRunner:
         content: str,
         prior_user_messages: tuple[str, ...] = (),
         previous_card: dict[str, Any] | None = None,
+        plan: TurnPlan | None = None,
+        trace_id: str | None = None,
     ) -> AsyncIterator[AgentEvent]:
+        if plan:
+            content, previous_card, prior_user_messages = plan.text, plan.card, plan.prior
+            if plan.direct:
+                yield self._action_result(plan.scenario, *plan.direct, card=plan.card)
+                return
         card = previous_card or {}
         case = card.get("case")
         confirmation = confirmation_case(content)
@@ -69,7 +91,7 @@ class AgentRunner:
                                           "confirmation_required", "缺少当前会话有效的确认卡。")
                 return
         previous_tools: AgentResult | None = None
-        if self._investigation and (scenario := investigation_for(user_id, content, previous_card)):
+        if self._investigation and (not plan or plan.investigation) and (scenario := investigation_for(user_id, content, previous_card)):
             context = ToolContext(
                 user_id=user_id, conversation_id=conversation_id, request_id=request_id,
                 tool_call_index=0, max_tool_calls=self.max_tool_calls,
@@ -82,6 +104,7 @@ class AgentRunner:
             if previous_tools is None:
                 return
         current: AgentState = {
+            "trace_id": trace_id,
             "user_id": user_id,
             "conversation_id": conversation_id,
             "request_id": request_id,
@@ -100,6 +123,9 @@ class AgentRunner:
             "error_code": None,
             "safe_fallback": False,
         }
+        if plan and not plan.investigation and plan.scenario not in {"return_overcharge", "duplicate_payment"}:
+            current.update(intent=plan.scenario, clues=plan.clues, require_station_confirmation=plan.confirm_station,
+                           resuming=plan.action == "resume")
         config = {"recursion_limit": self.max_tool_calls * 2 + 10}
         async for update in self._graph.astream(current, config=config, stream_mode="updates"):
             for node_name, node_update in update.items():
@@ -123,7 +149,10 @@ class AgentRunner:
 
         card = current.get("card")
         decision = current.get("decision")
-        if decision is None and card and card.get("ticketId"):
+        if decision is None and current["scenario"] == "ticket_progress" and not current.get("safe_fallback"):
+            decision = TraceDecision("ticket_feedback" if "ticket_feedback" in current["executed_tools"] else "ticket_lookup",
+                                     "按登录身份和工单版本核对，返回对客处理信息。", 0)
+        elif decision is None and card and card.get("ticketId"):
             decision = TraceDecision("review_submitted", "用户确认后提交核查工单。", 0)
         elif decision is None and card and card.get("review"):
             decision = TraceDecision("review_available", "已核对订单，等待用户确认是否提交。", 0)

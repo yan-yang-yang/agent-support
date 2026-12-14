@@ -11,9 +11,12 @@ from .reviews import confirmation_case, review_card, wants_review
 from .router import borrow_restriction
 from .sites import site_step, usable_stations
 from .state import AgentState
+from .tickets import ticket_reply
 
 
 def compose_result(state: AgentState) -> tuple[str, dict[str, Any] | None]:
+    if state["scenario"] == "ticket_progress":
+        return ticket_reply(state)
     if state["scenario"] == "return_failure":
         return _compose_return(state)
     if state["scenario"] == "billing_dispute":

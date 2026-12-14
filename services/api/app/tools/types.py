@@ -16,6 +16,8 @@ ToolName: TypeAlias = Literal[
     "report_station_fault",
     "find_nearby_stations",
     "create_support_ticket",
+    "my_tickets",
+    "ticket_feedback",
 ]
 
 
@@ -50,6 +52,28 @@ class FindNearbyStationsArguments(StrictArguments):
     radius_m: int = Field(ge=100, le=20_000)
 
 
+class MyTickets(StrictArguments):
+    ticket_id: str | None = Field(pattern=r"^TKT-[A-Z0-9]{5,32}$")
+
+
+class TicketFeedback(StrictArguments):
+    ticket_id: str = Field(pattern=r"^TKT-[A-Z0-9]{5,32}$")
+    version: int = Field(ge=1)
+    action: Literal["supplement", "solved", "reopen"]
+    content: str = Field(max_length=420)
+
+
+class PublicTicket(BaseModel):
+    id: str
+    category: str
+    order_id: str | None
+    status: Literal["open", "processing", "needs_info", "resolved"]
+    reply: str
+    customer_confirmed: bool
+    version: int
+    updated_at: AwareDatetime
+
+
 class TicketReferences(StrictArguments):
     rental_id: str | None
     order_id: str | None
@@ -73,6 +97,8 @@ TOOL_ARGUMENT_MODELS: dict[str, type[StrictArguments]] = {
     "report_station_fault": GetStationStatusArguments,
     "find_nearby_stations": FindNearbyStationsArguments,
     "create_support_ticket": CreateSupportTicketArguments,
+    "my_tickets": MyTickets,
+    "ticket_feedback": TicketFeedback,
 }
 
 
@@ -145,6 +171,7 @@ class ToolContext:
     request_id: str
     tool_call_index: int
     max_tool_calls: int
+    trace_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

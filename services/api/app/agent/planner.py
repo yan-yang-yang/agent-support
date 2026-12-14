@@ -11,10 +11,13 @@ from .router import borrow_restriction
 from .sites import nearby_tool, site_step
 from .return_pending import ReturnReply, return_pending_step
 from .state import AgentState, PlannedTool
+from .tickets import ticket_tool as progress_tool
 
 
 def next_tool(state: AgentState) -> PlannedTool | None:
     scenario = state["scenario"]
+    if scenario == "ticket_progress":
+        return progress_tool(state)
     if scenario == "return_failure":
         return _return_failure_tool(state)
     if scenario == "return_pending":
@@ -108,7 +111,7 @@ def _borrow_tool(state: AgentState) -> PlannedTool | None:
     if not station_id:
         searches = [result for result in state["tool_results"] if result["name"] == "search_stations"]
         if not searches:
-            return {"name": "search_stations", "arguments": {"query": text}}
+            return {"name": "search_stations", "arguments": {"query": state.get("clues", {}).get("station") or text}}
         prior_messages = state.get("prior_user_messages", [])
         if not pending and len(searches) == 1 and not searches[0]["data"] and not LOCATION_CUE.search(text) and prior_messages:
             previous = prior_messages[-1]
@@ -140,7 +143,7 @@ def borrow_candidates(state: AgentState) -> list[dict[str, Any]]:
 
 
 def borrow_location_confirmed(state: AgentState, candidates: list[dict[str, Any]]) -> bool:
-    if len(candidates) != 1:
+    if len(candidates) != 1 or state.get("require_station_confirmation"):
         return False
     if _result(state, "get_station_status"):
         return True

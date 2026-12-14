@@ -15,7 +15,7 @@ from .state import AgentState
 
 def build_support_graph(executor: ToolExecutor):
     async def classify(state: AgentState) -> dict[str, object]:
-        scenario = route_scenario(
+        scenario = state.get("intent") or route_scenario(
             state["user_message"],
             tuple(state.get("prior_user_messages", [])),
             state.get("previous_card"),
@@ -70,6 +70,7 @@ def build_support_graph(executor: ToolExecutor):
                 request_id=state["request_id"],
                 tool_call_index=state["tool_call_count"],
                 max_tool_calls=state["max_tool_calls"],
+                    trace_id=state.get("trace_id"),
             ),
         )
         return {
@@ -96,8 +97,10 @@ def build_support_graph(executor: ToolExecutor):
 
     async def safe_fallback(state: AgentState) -> dict[str, object]:
         error_code = state.get("error_code") or "SAFE_FALLBACK"
-        if error_code == "UNSUPPORTED_INTENT":
-            response = "我目前可以协助处理还伞失败、计费疑问和附近网点查询。请描述你遇到的具体情况。"
+        if state["scenario"] == "ticket_progress":
+            response = "工单可能已更新或暂时无法读取，请重新查询工单进度。"
+        elif error_code == "UNSUPPORTED_INTENT":
+            response = "我可以帮您处理还伞失败、计费疑问和附近网点查询，也可以排查扫码借伞问题。您遇到了什么情况？"
         elif error_code == "TOOL_LOOP_LIMIT":
             response = "本次自动排查达到安全上限，我没有继续调用业务工具，也没有修改订单或账单。请稍后重试。"
         else:

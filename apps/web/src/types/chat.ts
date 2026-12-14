@@ -64,7 +64,8 @@ export interface ClarificationOption {
 
 export interface ClarificationCardData {
   kind: "clarification"
-  case: "billing_dispute" | "borrow_unavailable" | "return_pending" | "return_failure" | "nearby_station"
+  ticketId?: string
+  case: "billing_dispute" | "borrow_unavailable" | "return_pending" | "return_failure" | "nearby_station" | "ticket_progress"
   candidateIds: string[]
   title?: string
   prompt?: string
@@ -76,6 +77,8 @@ export interface ClarificationCardData {
 export type BusinessCardData = ActiveRentalCardData | BillingCardData | StationCardData | InvestigationCardData | ClarificationCardData | MaintenanceReportCardData
 
 export interface ChatMessage {
+  pausedTasks?: string[]
+  canPause?: boolean
   id: string
   role: "user" | "assistant"
   content: string

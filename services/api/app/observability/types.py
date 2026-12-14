@@ -75,6 +75,7 @@ class TraceDetail:
     tool_spans: tuple[ToolSpan, ...]
     model_spans: tuple[ModelSpan, ...]
     decision: TraceDecision | None = None
+    routing: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)

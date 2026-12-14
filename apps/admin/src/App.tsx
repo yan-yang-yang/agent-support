@@ -1,4 +1,4 @@
-import { Activity, ChartNoAxesCombined, ClipboardCheck, LogOut, ShieldCheck, Umbrella, Wrench } from "lucide-react"
+import { Activity, ChartNoAxesCombined, ClipboardCheck, LogOut, ShieldCheck, Tickets, Umbrella, Wrench } from "lucide-react"
 import { useState, type FormEvent } from "react"
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import { adminGet, type Overview } from "./api"
@@ -7,9 +7,11 @@ import { OverviewPage } from "./Overview"
 import { QualityDetailPage, QualityPage } from "./Quality"
 import { TraceDetailPage, TracesPage } from "./Traces"
 import { MaintenancePage } from "./Maintenance"
+import { TicketsPage } from "./Tickets"
 
 const navItems = [
   { path: "/overview", label: "客服概览", icon: ChartNoAxesCombined },
+  { path: "/tickets", label: "工单中心", icon: Tickets },
   { path: "/traces", label: "调用链 Trace", icon: Activity },
   { path: "/quality", label: "客服质量", icon: ClipboardCheck },
   { path: "/maintenance", label: "设备维修", icon: Wrench },
@@ -86,6 +88,7 @@ export function App() {
         <Routes>
           <Route index element={<Navigate to="/overview" replace />} />
           <Route path="/overview" element={<OverviewPage token={token} />} />
+          <Route path="/tickets" element={<TicketsPage token={token} />} />
           <Route path="/traces" element={<TracesPage token={token} />} />
           <Route path="/traces/:traceId" element={<TraceDetailPage token={token} />} />
           <Route path="/quality" element={<QualityPage token={token} />} />

@@ -26,6 +26,8 @@ class MessageDTO(BaseModel):
     content: str
     created_at: datetime
     card: dict[str, Any] | None = None
+    paused_tasks: list[str] = Field(default_factory=list)
+    can_pause: bool = False
 
     def for_customer(self) -> "MessageDTO":
         card = self.card or {}
@@ -166,6 +168,7 @@ class TraceDetailDTO(BaseModel):
     tool_spans: list[ToolSpanDTO]
     model_spans: list[ModelSpanDTO]
     decision: TraceDecisionDTO | None = None
+    routing: dict | None = None
 
 
 class TraceSummaryDTO(BaseModel):

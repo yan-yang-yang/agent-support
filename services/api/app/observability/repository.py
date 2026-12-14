@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -65,6 +66,11 @@ class TraceRepository:
                     planning_rounds INTEGER NOT NULL
                 )
                 """
+            )
+            await database.execute(
+                """CREATE TABLE IF NOT EXISTS trace_routing (
+                    trace_id TEXT PRIMARY KEY REFERENCES turn_traces(id), data_json TEXT NOT NULL
+                )"""
             )
             await database.commit()
 
@@ -133,6 +139,7 @@ class TraceRepository:
         summary_used: bool,
         long_term_memory_count: int,
         decision: TraceDecision | None = None,
+        routing: dict | None = None,
     ) -> None:
         completed_at = datetime.now(UTC)
         async with aiosqlite.connect(self.database_path) as database:
@@ -202,6 +209,11 @@ class TraceRepository:
                     trace_id,
                 ),
             )
+            if routing is not None:
+                await database.execute(
+                    "INSERT OR REPLACE INTO trace_routing (trace_id, data_json) VALUES (?, ?)",
+                    (trace_id, json.dumps(routing)),
+                )
             if decision is not None:
                 await database.execute(
                     """
@@ -236,9 +248,10 @@ class TraceRepository:
             database.row_factory = aiosqlite.Row
             cursor = await database.execute(
                 """
-                SELECT t.*, d.outcome, d.reason, d.planning_rounds
+                SELECT t.*, d.outcome, d.reason, d.planning_rounds, r.data_json AS routing_json
                 FROM turn_traces AS t
                 LEFT JOIN trace_decisions AS d ON d.trace_id = t.id
+                LEFT JOIN trace_routing AS r ON r.trace_id = t.id
                 WHERE t.id = ? AND t.user_id = ?
                 """,
                 (trace_id, user_id),
@@ -276,6 +289,7 @@ class TraceRepository:
             model_rows = await model_cursor.fetchall()
         return TraceDetail(
             trace=trace,
+            routing=json.loads(row["routing_json"]) if row["routing_json"] else None,
             tool_spans=tuple(self._tool_span_from_row(row) for row in tool_rows),
             model_spans=tuple(self._model_span_from_row(row) for row in model_rows),
             decision=TraceDecision(row["outcome"], row["reason"], row["planning_rounds"])

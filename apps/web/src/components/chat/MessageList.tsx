@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react"
+import { Pause, RotateCcw } from "lucide-react"
 
 import { BusinessCard } from "@/components/chat/BusinessCard"
 import { ClarificationCard } from "@/components/chat/ClarificationCard"
@@ -16,6 +17,7 @@ export function MessageList({ messages, onReply, replyDisabled }: MessageListPro
   const stickToBottomRef = useRef(true)
   const reviewMessageId = latestReviewCandidate(messages)
   const latestMessage = messages[messages.length - 1]
+  const ticketId = latestMessage?.card && "ticketId" in latestMessage.card ? latestMessage.card.ticketId : undefined
 
   useEffect(() => {
     const viewport = viewportRef.current
@@ -68,6 +70,29 @@ export function MessageList({ messages, onReply, replyDisabled }: MessageListPro
                   data={message.card.review}
                   onReply={message === latestMessage && !replyDisabled && !message.streaming ? onReply : undefined}
                 />
+              ) : null}
+              {message === latestMessage && !message.streaming && ticketId ? (
+                <button type="button" disabled={replyDisabled} onClick={() => onReply("查看工单 " + ticketId)}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-blue-200 bg-white px-3 text-sm font-medium text-[#236bc8]">
+                  查看工单进度
+                </button>
+              ) : null}
+              {message === latestMessage && !message.streaming && (message.canPause || !!message.pausedTasks?.length) ? (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="会话任务">
+                  {message.pausedTasks?.map((label) => (
+                    <button key={label} type="button" disabled={replyDisabled}
+                      className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-blue-200 bg-white px-3 text-sm font-medium text-[#236bc8] active:bg-blue-50"
+                      onClick={() => onReply("继续" + label)}>
+                      <RotateCcw aria-hidden="true" className="size-3.5" />继续{label}
+                    </button>
+                  ))}
+                  {message.canPause && (
+                    <button type="button" disabled={replyDisabled} onClick={() => onReply("稍后处理")}
+                      className="inline-flex min-h-10 items-center gap-1 rounded-full px-3 text-sm text-[#526173] active:bg-white">
+                      <Pause aria-hidden="true" className="size-3.5" />稍后处理
+                    </button>
+                  )}
+                </div>
               ) : null}
               {!message.streaming && message.content ? (
                 <span className="sr-only" role="status" aria-live="polite">

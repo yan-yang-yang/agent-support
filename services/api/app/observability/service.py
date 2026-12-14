@@ -18,6 +18,7 @@ class TraceSession:
     long_term_memory_count: int = 0
     finished: bool = False
     decision: TraceDecision | None = None
+    routing: dict | None = None
 
     @property
     def id(self) -> str:
@@ -37,6 +38,7 @@ class TraceSession:
             summary_used=self.summary_used,
             long_term_memory_count=self.long_term_memory_count,
             decision=self.decision,
+            routing=self.routing,
         )
 
 

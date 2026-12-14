@@ -7,7 +7,6 @@ from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
-from threading import Lock
 from unicodedata import normalize
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -25,6 +24,7 @@ from .models import (
     SupportTicketCreate,
 )
 from .station_faults import StationFaultStore
+from .tickets import TicketStore
 
 
 SUPPORT_DEMO_REVIEW_NAMESPACE = uuid5(NAMESPACE_URL, "umbrella-support-demo-review")
@@ -48,13 +48,12 @@ class SeedStore:
             item["order_id"]: item for item in seed["billing"]
         }
         self._return_confirmations = seed.get("return_confirmations", {})
+        self._return_replay = seed.get("return_replay", {})
         self._stations: dict[str, dict[str, object]] = {
             item["id"]: item for item in seed["stations"]
         }
-        self._tickets_by_id: dict[str, SupportTicket] = {}
-        self._ticket_ids_by_key: dict[tuple[UUID, str], str] = {}
-        self._ticket_lock = Lock()
         self._faults = StationFaultStore(maintenance_database)
+        self.tickets = TicketStore(maintenance_database)
 
     @classmethod
     def from_default_seed(cls, maintenance_database: Path | None = None) -> "SeedStore":
@@ -62,6 +61,7 @@ class SeedStore:
 
     def close(self) -> None:
         self._faults.close()
+        self.tickets.close()
 
     def get_active_rental(self, user_id: str) -> Rental:
         template_user_id = self._resolve_user_id(user_id)
@@ -70,6 +70,8 @@ class SeedStore:
         if not rental_id or rental_id not in self._rentals:
             raise BusinessRecordNotFoundError(f"No active rental for {user_id}")
         rental = Rental.model_validate(deepcopy(self._rentals[str(rental_id)]))
+        if self.tickets.reconciliation(user_id, rental.order_id).get("closed_at"):
+            raise BusinessRecordNotFoundError("Rental completed")
         return rental.model_copy(update={"user_id": user_id})
 
     def list_orders(self, user_id: str, limit: int) -> list[Order]:
@@ -80,6 +82,13 @@ class SeedStore:
             if order["user_id"] == template_user_id
         ]
         orders.sort(key=lambda order: order.started_at, reverse=True)
+        for order in orders[:limit]:
+            if order.id in self._return_replay:
+                event = self.tickets.reconciliation(user_id, order.id)
+                if event.get("closed_at"):
+                    order.status = "completed"
+                    order.ended_at = datetime.fromisoformat(event["closed_at"])
+                    order.duration_minutes = int((order.ended_at - order.started_at).total_seconds() / 60)
         return orders[:limit]
 
     def get_billing(self, order_id: str) -> Billing:
@@ -93,7 +102,25 @@ class SeedStore:
         order = self._orders.get(order_id)
         if order is None or order["user_id"] != owner:
             raise BusinessRecordNotFoundError("Order not found for this user")
-        return ReturnConfirmation.model_validate(self._return_confirmations.get(order_id, {}))
+        replay = self.tickets.reconciliation(user_id, order_id)
+        return ReturnConfirmation.model_validate(replay or self._return_confirmations.get(order_id, {}))
+
+    def next_event(self, ticket: SupportTicket) -> str | None:
+        order_id = ticket.references.get("order_id", "")
+        fixture = self._return_replay.get(order_id)
+        if (not fixture or ticket.category != "return_failure" or ticket.status == "resolved"
+                or ticket.references.get("station_id") != fixture["station_id"]
+                or self._orders[order_id]["user_id"] != self._resolve_user_id(ticket.user_id)
+                or ticket.reconciliation.get("closed_at")):
+            return None
+        return "settle" if ticket.reconciliation else "receipt"
+
+    def simulate_ticket_event(self, ticket_id: str, version: int, stage: str) -> None:
+        ticket = self.get_ticket(ticket_id)
+        if self.next_event(ticket) != stage:
+            raise ValueError
+        fixture = self._return_replay[ticket.references["order_id"]]
+        self.tickets.simulate(ticket_id, version, stage, fixture)
 
     def get_station(self, station_id: str) -> Station:
         station = self._stations.get(station_id)
@@ -172,31 +199,13 @@ class SeedStore:
         self, payload: SupportTicketCreate, *, idempotency_namespace: UUID = NAMESPACE_URL
     ) -> SupportTicket:
         self._require_user(payload.user_id)
-        key = (idempotency_namespace, payload.idempotency_key)
-        with self._ticket_lock:
-            existing_id = self._ticket_ids_by_key.get(key)
-            if existing_id:
-                return self._tickets_by_id[existing_id].model_copy(deep=True)
-
-            stable_id = f"TKT-{uuid5(*key).hex[:12].upper()}"
-            ticket = SupportTicket(
-                id=stable_id,
-                user_id=payload.user_id,
-                category=payload.category,
-                references=deepcopy(payload.references),
-                summary=payload.summary,
-                status="open",
-                created_at=datetime.now(UTC),
-            )
-            self._tickets_by_id[ticket.id] = ticket
-            self._ticket_ids_by_key[key] = ticket.id
-        return ticket.model_copy(deep=True)
+        return self.tickets.create(payload, idempotency_namespace)
 
     def get_ticket(self, ticket_id: str) -> SupportTicket:
-        ticket = self._tickets_by_id.get(ticket_id)
+        ticket = self.tickets.get(ticket_id)
         if ticket is None:
             raise BusinessRecordNotFoundError(f"Ticket not found: {ticket_id}")
-        return ticket.model_copy(deep=True)
+        return ticket
 
     def get_support_demo_context(self, user_id: str) -> SupportDemoContext:
         return self._get_support_demo_profile(user_id).context

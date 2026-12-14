@@ -18,7 +18,10 @@ from .models import (
     SupportDemoReviewCreate,
     SupportTicket,
     SupportTicketCreate,
+    TicketFeedback,
+    TicketUpdate,
 )
+from .tickets import customer_view
 from .store import BusinessRecordNotFoundError, SeedStore
 
 
@@ -190,6 +193,52 @@ def get_support_ticket(ticket_id: str, store: SeedStore = Depends(get_store)) ->
         return store.get_ticket(ticket_id)
     except BusinessRecordNotFoundError as error:
         raise not_found(error) from error
+
+
+ticket_router = APIRouter(dependencies=[Depends(require_internal_token)])
+
+
+@ticket_router.get("/support-tickets")
+def admin_tickets(store: SeedStore = Depends(get_store)) -> list[dict]:
+    return [dict(ticket.model_dump(), next_event=store.next_event(ticket)) for ticket in store.tickets.list_tickets()]
+
+
+@ticket_router.post("/support-tickets/{ticket_id}/simulate")
+def simulate_ticket(ticket_id: str, stage: Literal["receipt", "settle"], version: int,
+                    store: SeedStore = Depends(get_store)) -> dict:
+    try:
+        store.simulate_ticket_event(ticket_id, version, stage)
+        return {"ok": True}
+    except (LookupError, ValueError):
+        raise HTTPException(409, "Event not applicable")
+
+
+@ticket_router.post("/support-tickets/{ticket_id}/process")
+def process_ticket(ticket_id: str, payload: TicketUpdate, store: SeedStore = Depends(get_store)) -> SupportTicket:
+    try:
+        return store.tickets.change(ticket_id, payload)
+    except LookupError:
+        raise HTTPException(404, "Ticket not found")
+    except ValueError:
+        raise HTTPException(409, "Ticket changed or transition invalid")
+
+
+@ticket_router.get("/users/{user_id}/tickets")
+def customer_tickets(user_id: str, ticket_id: str | None = None, store: SeedStore = Depends(get_store)) -> list[dict]:
+    return [customer_view(ticket) for ticket in store.tickets.list_tickets(user_id, ticket_id)]
+
+
+@ticket_router.post("/users/{user_id}/tickets/{ticket_id}/feedback")
+def ticket_feedback(user_id: str, ticket_id: str, payload: TicketFeedback, store: SeedStore = Depends(get_store)) -> dict:
+    try:
+        return customer_view(store.tickets.change(ticket_id, payload, user_id))
+    except LookupError:
+        raise HTTPException(404, "Ticket not found")
+    except ValueError:
+        raise HTTPException(409, "Ticket changed or transition invalid")
+
+
+router.include_router(ticket_router)
 
 
 support_demo_router = APIRouter(

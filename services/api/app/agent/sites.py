@@ -39,13 +39,14 @@ def site_step(state: AgentState) -> PlannedTool | dict[str, Any]:
     previous = state.get("previous_card") or {}
     pending = is_clarification(previous, case)
     is_return = case == "return_failure"
-    purpose = "return" if is_return else nearby_purpose(text)
+    clues = state.get("clues", {})
+    purpose = "return" if is_return else nearby_purpose(text) or clues.get("purpose")
     if pending and not purpose:
         purpose = previous.get("purpose")
     rejected = "".join(text.split()).rstrip("。.!！") in STATION_REJECT
     chosen = choice_id(text, previous, case) if pending else None
     if not rejected and previous.get("case") == case:
-        if previous.get("step") == "purpose" and not LOCATION_CUE.search(text):
+        if previous.get("step") == "purpose" and not LOCATION_CUE.search(text) and not clues.get("station"):
             chosen = previous.get("stationId")
         if previous.get("kind") == "rental" and (
             confirmation_case(text) == case or (
@@ -62,7 +63,7 @@ def site_step(state: AgentState) -> PlannedTool | dict[str, Any]:
         recent = state.get("prior_user_messages", [])
         inferred = bool(not pending and recent and not LOCATION_CUE.search(text) and LOCATION_CUE.search(recent[-1]))
         if "search_stations" not in results:
-            return {"name": "search_stations", "arguments": {"query": text}}
+            return {"name": "search_stations", "arguments": {"query": clues.get("station") or text}}
         if inferred and not results["search_stations"] and state["executed_tools"].count("search_stations") == 1:
             return {"name": "search_stations", "arguments": {"query": recent[-1]}}
         inferred = state["executed_tools"].count("search_stations") > 1

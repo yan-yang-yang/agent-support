@@ -6,9 +6,11 @@ from typing import Any
 from .clarification import FOLLOW_UP, LOCATION_CUE, ORDINAL, is_clarification, is_station_choice_reply, order_id_hints
 from .reviews import confirmation_case
 from .state import Scenario
+from .tickets import about_ticket
 
 
 PROGRESS_LABELS: dict[Scenario, tuple[str, str, str]] = {
+    "ticket_progress": ("识别工单", "核对处理进度", "整理处理结果"),
     "return_failure": ("识别还伞问题", "调用租借与网点工具", "整理处理建议"),
     "return_pending": ("识别还伞计费问题", "核对订单和归还记录", "整理核查信息"),
     "billing_dispute": ("识别计费问题", "核对订单线索", "整理费用说明"),
@@ -39,10 +41,10 @@ def borrow_restriction(text: str) -> str | None:
     if NO_STOCK.search(compact):
         return "stock"
     return None
-RETURN_CLAIM = re.compile(r"还伞|归还|还了|还过了|还的伞|还完|插回|伞已还|伞已插")
+RETURN_CLAIM = re.compile(r"还伞|归还|还了|还过了|还的伞|还完|插回|伞已还|伞已插|伞(?:已经|已)?[放搁留插]在.{0,8}(?:桩|桶)里")
 ONGOING_BILLING = re.compile(r"(?:仍|还|一直|继续)(?:然|是)?(?:在|显示|提示)?(?:计费|扣费|扣款|扣钱)|计费中|(?:订单|租借)(?:还)?(?:没结束|结束不了|关不上|关不了|还不上|没关单)")
 CLOSED_BILLING = re.compile(r"(?:订单|租借)(?:已|已经)?(?:结束|关闭|关单)|账单已结|已经关单|已关单")
-RETURN_BILLING_CONCERN = re.compile(r"还在涨|一直涨|又扣|多扣|扣了|费用不对|账单不对|收费不对|多计费")
+RETURN_BILLING_CONCERN = re.compile(r"还在涨|一直涨|又扣|多扣|扣了|费用不对|账单不对|收费不对|多计费|表.{0,4}还在走")
 
 
 def route_scenario(
@@ -50,6 +52,8 @@ def route_scenario(
 ) -> Scenario:
     compact = "".join(text.lower().split())
     card = previous_card or {}
+    if about_ticket(text.strip(), card):
+        return "ticket_progress"
     confirmation = confirmation_case(text)
     if confirmation == "billing_dispute":
         return "billing_dispute"

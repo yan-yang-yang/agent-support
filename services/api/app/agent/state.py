@@ -5,6 +5,7 @@ from typing import Any, Literal, TypedDict
 from ..observability.types import TraceDecision
 
 Scenario = Literal[
+    "ticket_progress",
     "return_failure",
     "return_pending",
     "billing_dispute",
@@ -17,18 +18,31 @@ Scenario = Literal[
 ]
 
 
+class Clues(TypedDict, total=False):
+    station: str
+    reported_time: str
+    physical: Literal["held", "left", "uncertain"]
+    purpose: Literal["borrow", "return"]
+    decline: bool
+
+
 class PlannedTool(TypedDict):
     name: str
     arguments: dict[str, object]
 
 
 class AgentState(TypedDict, total=False):
+    trace_id: str | None
     user_id: str
     conversation_id: str
     request_id: str
     user_message: str
     prior_user_messages: list[str]
     previous_card: dict[str, Any] | None
+    intent: Scenario
+    clues: Clues
+    require_station_confirmation: bool
+    resuming: bool
     scenario: Scenario
     stage: Literal["classifying", "planning", "executing", "composing", "completed", "fallback"]
     planned_tool: PlannedTool | None

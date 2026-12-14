@@ -10,6 +10,8 @@ from uuid import uuid4
 from .agent.events import AgentCompletedEvent, ToolCompletedEvent, ToolStartedEvent
 from .agent.reviews import confirmation_case
 from .agent.runner import AgentRunner
+from .agent.router import PROGRESS_LABELS
+from .tasks import Transition
 from .memory.service import MemoryService
 from .model_gateway.protocol import ModelGateway, ModelGatewayError
 from .model_gateway.types import VERIFIED_RESPONSE_MARKER, ModelMessage, ModelRequest, TextDelta
@@ -147,12 +149,15 @@ async def _stream_support_reply(
             "message": user_message.model_dump(mode="json"),
         },
     )
-    labels = agent_runner.progress_labels(
-        content, prior_user_messages, user_id=user_id, previous_card=previous_card,
-    )
+    labels = ("理解您的问题", "核对相关信息", "整理处理建议")
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 0)})
-
-    await asyncio.sleep(0.28)
+    plan = await agent_runner.prepare(
+        user_id=user_id, conversation_id=conversation_id, request_id=request_id, text=content,
+        prior=prior_user_messages, previous_card=previous_card,
+        tasks=await repository.open_tasks(conversation_id, user_id),
+    )
+    trace_session.routing = plan.trace()
+    labels = PROGRESS_LABELS[plan.scenario] if not plan.direct else labels
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 1)})
 
     agent_result = None
@@ -163,6 +168,8 @@ async def _stream_support_reply(
         content=content,
         prior_user_messages=prior_user_messages,
         previous_card=previous_card,
+        plan=plan,
+        trace_id=trace_session.id,
     ):
         if isinstance(agent_event, ToolStartedEvent):
             yield encode_sse("tool.started", {"name": agent_event.name})
@@ -186,12 +193,13 @@ async def _stream_support_reply(
     if agent_result is None:
         raise RuntimeError("Agent graph completed without a result")
 
-    await asyncio.sleep(0.42)
+    if character_delay:
+        await asyncio.sleep(0.25)
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 2)})
 
     # Never send a model fragment containing unverified amounts or actions to the customer.
     guarded_reply = agent_result.decision is not None or agent_result.scenario in {
-        "billing_dispute", "return_failure", "nearby_station", "borrow_unavailable",
+        "billing_dispute", "return_failure", "nearby_station", "borrow_unavailable", "unknown", "ticket_progress",
     }
     verified_response = (
         agent_result.verified_response if agent_result.decision or agent_result.scenario in {"billing_dispute", "return_failure"}
@@ -228,7 +236,8 @@ async def _stream_support_reply(
     direct_action = agent_result.decision and agent_result.decision.outcome in {
         "review_cancelled", "confirmation_required", "review_submitted", "no_fault_report",
     }
-    if clarification or maintenance_reply or direct_action or agent_result.scenario == "return_pending":
+    if (plan.direct or clarification or maintenance_reply or direct_action or agent_result.scenario in {"return_pending", "ticket_progress"}
+            or (agent_result.scenario == "unknown" and plan.fallback and plan.fallback != "STRUCTURED_UNAVAILABLE")):
         response_parts.append(verified_response)
     else:
         try:
@@ -270,6 +279,11 @@ async def _stream_support_reply(
         yield encode_sse("business_card", {"card": agent_result.card})
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 3)})
 
+    action = plan.action
+    if not agent_result.card and (agent_result.safe_fallback or any(
+        tool["status"] != "success" for tool in agent_result.tool_results
+    )):
+        action = "retry"
     assistant_message = await repository.append_message(
         conversation_id,
         user_id,
@@ -278,7 +292,9 @@ async def _stream_support_reply(
         card=agent_result.card,
         request_id=request_id,
         message_id=assistant_id,
+        transition=Transition(agent_result.scenario, action, user_message.id),
     )
+    assistant_message = await repository.with_resume_actions(assistant_message, user_id)
     await memory_service.compact_conversation(
         user_id=user_id,
         conversation_id=conversation_id,

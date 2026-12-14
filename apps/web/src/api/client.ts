@@ -18,6 +18,8 @@ export interface MessageWire {
   content: string
   created_at: string
   card: BusinessCardData | null
+  paused_tasks?: string[]
+  can_pause?: boolean
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -53,6 +55,8 @@ export function mapMessage(value: MessageWire): ChatMessage {
     content: value.content,
     createdAt: value.created_at,
     card: value.card ?? undefined,
+    pausedTasks: value.paused_tasks,
+    canPause: value.can_pause,
   }
 }
 

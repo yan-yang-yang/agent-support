@@ -13,6 +13,7 @@ from .types import (
     GetStationStatusArguments,
     ListRecentOrdersArguments,
     OrderRecord,
+    PublicTicket,
     RentalRecord,
     ReturnConfirmationRecord,
     SearchStationsArguments,
@@ -146,6 +147,16 @@ class ToolExecutor:
             )
             return [StationRecord.model_validate(station).model_dump(mode="json") for station in stations]
 
+        if name == "my_tickets":
+            rows = await self._gateway.my_tickets(context.user_id, arguments.ticket_id)
+            return [PublicTicket.model_validate(row).model_dump(mode="json") for row in rows]
+
+        if name == "ticket_feedback":
+            ticket = await self._gateway.ticket_feedback(
+                context.user_id, arguments.ticket_id, arguments.model_dump(exclude={"ticket_id"}),
+            )
+            return [PublicTicket.model_validate(ticket).model_dump(mode="json")]
+
         if name == "create_support_ticket":
             assert isinstance(arguments, CreateSupportTicketArguments)
             payload = arguments.model_dump(mode="json")
@@ -155,6 +166,8 @@ class ToolExecutor:
                 if value is not None
             }
             payload["user_id"] = context.user_id
+            if context.trace_id:
+                payload["references"].update(trace_id=context.trace_id, conversation_id=context.conversation_id)
             ticket = await self._gateway.create_support_ticket(payload)
             return SupportTicketRecord.model_validate(ticket).model_dump(mode="json")
 

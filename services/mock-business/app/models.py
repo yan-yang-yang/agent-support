@@ -86,14 +86,42 @@ class SupportTicketCreate(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=120)
 
 
+TicketStatus = Literal["open", "processing", "needs_info", "resolved"]
+
+
+class TicketUpdate(BaseModel):
+    status: Literal["processing", "needs_info", "resolved"]
+    operator: str = Field(min_length=1, max_length=48)
+    reply: str = Field(min_length=1, max_length=500)
+    note: str = Field(default="", max_length=500)
+    version: int = Field(ge=1)
+
+
+class TicketFeedback(BaseModel):
+    action: Literal["supplement", "solved", "reopen"]
+    content: str = Field(default="", max_length=420)
+    version: int = Field(ge=1)
+
+
+class TicketEvent(BaseModel):
+    at: datetime
+    status: TicketStatus
+    operator: str
+    reply: str
+    note: str = ""
+
+
 class SupportTicket(BaseModel):
     id: str
     user_id: str
     category: Literal["return_failure", "billing_dispute", "other"]
     references: dict[str, str]
     summary: str
-    status: Literal["open", "processing", "resolved"]
+    status: TicketStatus
     created_at: datetime
+    events: list[TicketEvent] = Field(default_factory=list)
+    customer_confirmed: bool = False
+    reconciliation: dict = Field(default_factory=dict)
 
 
 class SupportDemoContext(BaseModel):

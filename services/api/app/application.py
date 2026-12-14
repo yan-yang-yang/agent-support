@@ -103,6 +103,7 @@ def create_app(
     )
     agent_runner = AgentRunner(
         executor=tool_executor,
+        intent_model=resolved_model_gateway if resolved_settings.agent_intent_routing else None,
         max_tool_calls=resolved_settings.agent_max_tool_calls,
         investigation=(
             InvestigationRunner(resolved_business_gateway, tool_call_repository, resolved_model_gateway)
@@ -137,6 +138,7 @@ def create_app(
         app.include_router(
             create_admin_router(
                 resolved_settings.admin_token, trace_repository, eval_history, test_model_gateway, resolved_business_gateway,
+                demo_enabled=resolved_settings.environment.lower() != "production",
             )
         )
     app.state.repository = repository
@@ -379,7 +381,10 @@ def create_app(
         user_id: str = Depends(current_user),
     ) -> list[MessageDTO]:
         await owned_conversation(conversation_id, user_id)
-        return [message.for_customer() for message in await repository.list_messages(conversation_id, user_id)]
+        messages = [message.for_customer() for message in await repository.list_messages(conversation_id, user_id)]
+        if messages and messages[-1].role == "assistant":
+            messages[-1] = await repository.with_resume_actions(messages[-1], user_id)
+        return messages
 
     @app.post("/api/v1/conversations/{conversation_id}/messages:stream")
     async def stream_message(

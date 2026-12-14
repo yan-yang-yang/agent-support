@@ -9,6 +9,7 @@ from uuid import uuid4
 import aiosqlite
 
 from .schemas import LEGACY_BORROW_REPLY, ConversationDTO, MessageDTO
+from . import tasks
 
 
 def utc_now() -> datetime:
@@ -60,7 +61,18 @@ class SQLiteConversationRepository:
                     ON messages(conversation_id, created_at ASC);
                 """
             )
+            await database.executescript(tasks.SCHEMA)
             await database.commit()
+
+    async def open_tasks(self, conversation_id: str, user_id: str) -> list[tasks.PendingTask]:
+        async with aiosqlite.connect(self.database_path) as db:
+            return await tasks.load_tasks(db, conversation_id, user_id)
+
+    async def with_resume_actions(self, message: MessageDTO, user_id: str) -> MessageDTO:
+        pending = await self.open_tasks(message.conversation_id, user_id)
+        labels = [tasks.LABELS[t.scenario] for t in pending if t.status == "paused"]
+        can_pause = any(t.status == "waiting" and t.card == message.card for t in pending)
+        return message.model_copy(update={"paused_tasks": labels, "can_pause": can_pause})
 
     async def create_conversation(self, user_id: str, title: str | None = None) -> ConversationDTO:
         conversation_id = str(uuid4())
@@ -162,6 +174,7 @@ class SQLiteConversationRepository:
         request_id: str | None = None,
         message_id: str | None = None,
         reply_to: str | None = None,
+        transition: tasks.Transition | None = None,
     ) -> MessageDTO:
         await self.require_conversation(conversation_id, user_id)
         now = utc_now()
@@ -204,6 +217,10 @@ class SQLiteConversationRepository:
                     (title, now.isoformat(), conversation_id),
                 )
             else:
+                if transition:
+                    await tasks.save_transition(
+                        database, conversation_id, user_id, transition, resolved_id, card, now,
+                    )
                 await database.execute(
                     "UPDATE conversations SET updated_at = ? WHERE id = ?",
                     (now.isoformat(), conversation_id),

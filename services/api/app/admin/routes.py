@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import hmac
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..business import BusinessGateway, BusinessGatewayError
 from ..evals.history import EvalHistory, EvalRun, EvalRunSummary
@@ -16,12 +18,22 @@ from .metrics import AdminTraceQueries
 from .model_test import create_model_test_router
 
 
+class TicketUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    status: Literal["processing", "needs_info", "resolved"]
+    operator: str = Field(min_length=1, max_length=48)
+    reply: str = Field(min_length=1, max_length=500)
+    note: str = Field(default="", max_length=500)
+    version: int = Field(ge=1)
+
+
 def create_admin_router(
     token: str,
     repository: TraceRepository,
     eval_history: EvalHistory,
     model_test_gateway: ModelGateway,
     business_gateway: BusinessGateway,
+    *, demo_enabled: bool = False,
 ) -> APIRouter:
     token_bytes = token.encode()
     if len(token_bytes) < 32 or not token.isascii() or any(char.isspace() for char in token):
@@ -67,6 +79,35 @@ def create_admin_router(
         if detail is None:
             raise HTTPException(404, "Trace 不存在", headers=no_cache)
         return TraceDetailDTO.model_validate(detail)
+
+    @router.get("/tickets")
+    async def tickets() -> list[dict]:
+        try:
+            rows = await business_gateway.admin_tickets()
+            if not demo_enabled:
+                for item in rows:
+                    item.pop("next_event", None)
+            return [{k: v for k, v in row.items() if k != "user_id"} for row in rows]
+        except BusinessGatewayError as error:
+            raise HTTPException(502, "工单暂时无法读取") from error
+
+    if demo_enabled:
+        @router.post("/tickets/{ticket_id}/simulate")
+        async def simulate_ticket(ticket_id: str, stage: Literal["receipt", "settle"], version: int = Query(ge=1)) -> dict:
+            try:
+                return await business_gateway.simulate_ticket(ticket_id, stage, version)
+            except BusinessGatewayError as error:
+                raise HTTPException(409, "无法模拟该事件，请刷新后核对工单") from error
+
+    @router.post("/tickets/{ticket_id}/process")
+    async def process_ticket(ticket_id: str, payload: TicketUpdate) -> dict:
+        try:
+            await business_gateway.process_ticket(ticket_id, payload.model_dump())
+            return {"ok": True}
+        except BusinessGatewayError as error:
+            if error.safe_code == "BUSINESS_API_REJECTED":
+                raise HTTPException(409, "工单已变化，请刷新后重新核对") from error
+            raise HTTPException(502, "工单暂时无法更新") from error
 
     @router.get("/station-faults", response_model=list[StationFaultDTO])
     async def station_faults() -> list[StationFaultDTO]:

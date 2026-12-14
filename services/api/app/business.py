@@ -45,6 +45,16 @@ class BusinessGateway(Protocol):
 
     async def create_support_ticket(self, payload: BusinessRecord) -> BusinessRecord: ...
 
+    async def my_tickets(self, user_id: str, ticket_id: str | None) -> list[BusinessRecord]: ...
+
+    async def ticket_feedback(self, user_id: str, ticket_id: str, payload: BusinessRecord) -> BusinessRecord: ...
+
+    async def admin_tickets(self) -> list[BusinessRecord]: ...
+
+    async def process_ticket(self, ticket_id: str, payload: BusinessRecord) -> BusinessRecord: ...
+
+    async def simulate_ticket(self, ticket_id: str, stage: str, version: int) -> BusinessRecord: ...
+
 
 class BusinessGatewayError(RuntimeError):
     def __init__(
@@ -166,6 +176,25 @@ class HttpUmbrellaBusinessGateway:
 
     async def create_support_ticket(self, payload: BusinessRecord) -> BusinessRecord:
         return self._json(await self._request("POST", "/v1/support-tickets", json=payload))
+
+    async def my_tickets(self, user_id: str, ticket_id: str | None) -> list[BusinessRecord]:
+        path = f"/v1/users/{quote(user_id, safe='')}/tickets"
+        return self._json(await self._request("GET", path, params={"ticket_id": ticket_id} if ticket_id else {}))
+
+    async def ticket_feedback(self, user_id: str, ticket_id: str, payload: BusinessRecord) -> BusinessRecord:
+        path = f"/v1/users/{quote(user_id, safe='')}/tickets/{quote(ticket_id, safe='')}/feedback"
+        return self._json(await self._request("POST", path, json=payload))
+
+    async def admin_tickets(self) -> list[BusinessRecord]:
+        return self._json(await self._request("GET", "/v1/support-tickets"))
+
+    async def process_ticket(self, ticket_id: str, payload: BusinessRecord) -> BusinessRecord:
+        path = f"/v1/support-tickets/{quote(ticket_id, safe='')}/process"
+        return self._json(await self._request("POST", path, json=payload))
+
+    async def simulate_ticket(self, ticket_id: str, stage: str, version: int) -> BusinessRecord:
+        path = f"/v1/support-tickets/{quote(ticket_id, safe='')}/simulate"
+        return self._json(await self._request("POST", path, params={"stage": stage, "version": version}))
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         try:

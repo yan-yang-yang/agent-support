@@ -22,6 +22,7 @@ PHYSICAL_OPTIONS = [
 TIME_PATTERN = re.compile(
     r"(?:\d{1,2}月\d{1,2}[日号]?)?(?:今天|昨天|前天|刚才)?(?:凌晨|早上|上午|中午|下午|傍晚|晚上)?"
     r"(?:[0-9]{1,2}[:：][0-9]{2}|[0-9一二两三四五六七八九十零]{1,3}[点时](?:半|[0-9]{1,2}分)?)(?:左右)?"
+    r"|(?:半|[0-9一二两三四五六七八九十]{1,3})(?:个?小时|分钟|刻钟)前"
     r"|昨天晚上|今天早上|今天中午|昨天|今天|刚才|刚刚"
 )
 
@@ -56,6 +57,7 @@ def _short(text: str) -> str:
 def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
     text = state["user_message"]
     compact = _short(text)
+    clues = state.get("clues", {})
     previous = state.get("previous_card") or {}
     if previous.get("case") != CASE:
         previous = {}
@@ -69,6 +71,9 @@ def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
     rental = active["data"]
     order_id = rental["order_id"] if rental else None
     hints = order_id_hints(text)
+    old_order = (previous.get("returnContext") or {}).get("orderId")
+    if not hints and old_order and old_order != order_id:
+        hints = {old_order.upper()}
     if not rental or rental["status"] != "active" or (hints and hints != {order_id.upper()}):
         if hints:
             recent = _result(state, "list_recent_orders")
@@ -119,21 +124,37 @@ def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
     if context.pop("confirmedAt", None):
         context = {"orderId": order_id}
         step = None
-    if re.search(r"伞还在.*手[上里]|伞在.*手[上里]|伞取出来了|没插进去|没能插进去|伞带走了", compact):
+    held = re.search(r"(?:伞还?在|还在我)[^，,。]{0,5}手[上里]|伞取出来了|没插进去|没能插进去|伞带走了|我还拿着", compact)
+    left = re.search(
+        r"伞已留在|留在伞桩|留在设备|留在桶里|伞卡在|插到伞桩里没拿|已锁住|已经锁住|"
+        r"(?:伞|雨伞)(?:已经|已)?[放搁留插]在[^，。]{0,8}(?:桩|桶)里",
+        compact,
+    )
+    if re.search(r"(?:没有|没|未|并未|并不|不是)(?:把伞)?(?:留|搁|放|插|锁)", compact):
+        left = None
+        clues = {k: v for k, v in clues.items() if k != "physical"}
+        context.pop("physical", None)
+        step = None
+    if held or (not left and clues.get("physical") == "held"):
         return ReturnReply(
             "雨伞还在您手上。这笔订单仍在计费，请到可还网点归还，并确认页面显示订单结束。",
             TraceDecision("needs_return", "用户确认仍持有雨伞，设备无归还确认。", 0),
         )
-    if re.search(r"伞已留在|留在伞桩|留在设备|留在桶里|伞卡在|插到伞桩里没拿|已锁住|已经锁住", compact):
+    if left:
         context["physical"] = "left"
     elif compact in {"不确定是否锁住", "不知道有没有锁住", "不确定"} and step == "physical":
         context["physical"] = "uncertain"
+    elif clues.get("physical") in {"left", "uncertain"}:
+        context["physical"] = clues["physical"]
 
     if compact in {"记不清时间", "不记得时间", "想不起来"} and step == "time":
         context["reportedTime"] = "记不清"
-    elif "借的" not in compact and (step in {"physical", "station", "time"} or re.search(r"还伞|归还|还了|还的|插回", compact)):
-        if match := TIME_PATTERN.search(compact):
-            context["reportedTime"] = match[0]
+    elif clues.get("reported_time"):
+        context["reportedTime"] = clues["reported_time"]
+    elif "借的" not in compact and (step or left or re.search(r"还伞|归还|还了|还的|插回", compact)):
+        times = TIME_PATTERN.findall(compact)
+        if times:
+            context["reportedTime"] = times[-1]
 
     if compact in {"换个网点", "都不是", "说错了网点"}:
         context.pop("stationId", None)
@@ -148,12 +169,23 @@ def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
         context["stationId"] = chosen
         context.pop("stationUnknown", None)
     location_text = re.sub(r"(?:仍|还|一直)在(?:计费|扣费|扣款)", "", compact)
-    may_name_station = bool(LOCATION_CUE.search(location_text)) or (step == "station" and not context.get("stationUnknown"))
+    correction = re.search(r"(?:不是|不在)[^，,]+[，,](?:而?是|在)(.+)", location_text)
+    query = clues.get("station") or (correction[1] if correction else text)
+    may_name_station = bool(clues.get("station") or LOCATION_CUE.search(location_text)) or (
+        step == "station" and not context.get("stationUnknown") and not state.get("resuming")
+    )
+    if not chosen and may_name_station and re.search(r"说错|记错|更正|不是|不在|换到|改成", location_text):
+        context.pop("stationId", None)
+        context.pop("stationUnknown", None)
     search = _result(state, "search_stations")
     if not chosen and search is None and may_name_station:
-        return {"name": "search_stations", "arguments": {"query": text}}
+        return {"name": "search_stations", "arguments": {"query": query}}
     candidates = search["data"][:5] if search and search["status"] == "success" else []
-    tentative = bool(TENTATIVE_LOCATION.search(compact))
+    location_phrase = correction[1] if correction else compact
+    tentative = bool(TENTATIVE_LOCATION.search(re.sub(r"大概(?=[0-9一二两三四五六七八九十半])", "", location_phrase)))
+    if candidates:
+        context.pop("stationId", None)
+        context.pop("stationUnknown", None)
     if len(candidates) == 1 and not tentative:
         context["stationId"] = candidates[0]["id"]
         context.pop("stationUnknown", None)
@@ -175,9 +207,12 @@ def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
         return {"name": "get_station_status", "arguments": {"station_id": station_id}}
     station = station_result["data"] if station_result and station_result["status"] == "success" else None
     hint = "订单仍在计费，系统暂未确认归还。"
+    site = station["name"] if station else "网点待核实"
+    physical = "伞留在桩内" if context["physical"] == "left" else "不确定是否锁住"
+    hint += f"您反馈{physical}，网点为{site}，时间为{context['reportedTime']}。"
     reason = "在途订单仍在计费，缺少设备归还确认。已收集用户自述的操作线索。"
     if station and not station["online"]:
-        hint += f"{station['name']}目前离线，归还记录可能未及时上传，运营可以一起核对。"
+        hint += "该网点目前离线，归还记录可能未及时上传。"
         reason += "用户指认网点当前离线；尚无该时段的设备上报证据。"
     return _review(state, rental, context, step, compact, reason, hint)
 
@@ -220,6 +255,6 @@ def _review(
             )
         hint = "暂时没有提交成功，请稍后重试。"
     return _clarify(
-        "submit", "要提交归还核查吗？", context, hint=hint,
+        "submit", "要提交归还核查吗？", context, hint=f"订单 {rental['order_id']}。{hint}",
         options=[{"label": "提交核查", "reply": CONFIRM}], outcome="review_available", reason=reason,
     )

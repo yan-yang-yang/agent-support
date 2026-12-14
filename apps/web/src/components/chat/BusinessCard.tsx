@@ -17,7 +17,7 @@ const investigationStatus: Record<InvestigationCardData["outcome"], { label: str
   review_available: { label: "可申请复核", className: "bg-[#fff4e5] text-[#9d5f06]" },
   resolved: { label: "已查明", className: "bg-[#eaf4ff] text-primary" },
   evidence_missing: { label: "待核实", className: "bg-[#f4f7f9] text-[#5e6b78]" },
-  review_submitted: { label: "已提交复核", className: "bg-[#e8f7f4] text-[#106b57]" },
+  review_submitted: { label: "已提交", className: "bg-[#e8f7f4] text-[#106b57]" },
 }
 const maintenanceStatus: Record<MaintenanceReportCardData["status"], { label: string; className: string }> = {
   suspected: { label: "疑似故障 · 待检修", className: "bg-[#fff4e5] text-[#9d5f06]" },
@@ -69,7 +69,7 @@ export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled 
             {data.facts.map(({ label, value }, index) => (
               <DataRow key={`${label}-${index}`} label={label} value={value} />
             ))}
-            {data.ticketId ? <DataRow label="复核工单号" value={data.ticketId} mono strong /> : null}
+            {data.ticketId ? <DataRow label="工单号" value={data.ticketId} mono strong /> : null}
           </dl>
           {data.outcome === "review_available" && onRequestReview ? (
             <div className="mt-3 grid grid-cols-2 gap-2">

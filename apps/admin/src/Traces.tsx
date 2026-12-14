@@ -88,6 +88,15 @@ export function TracesPage({ token }: { token: string }) {
   </>
 }
 
+const routeNames = { rule: "规则识别", model: "模型辅助识别", fallback: "回退到规则" }
+const actionNames: Record<string, string> = {
+  start: "开始处理", switch: "切换问题", pause: "暂停", resume: "恢复", correct: "更正线索",
+  continue: "继续处理", cancel: "取消", retry: "等待重试",
+}
+const fieldNames: Record<string, string> = {
+  station: "网点", reported_time: "自述时间", physical: "雨伞去向", purpose: "借还需求", decline: "拒绝申请",
+}
+
 export function TraceDetailPage({ token }: { token: string }) {
   const { traceId } = useParams()
   const { search } = useLocation()
@@ -109,6 +118,15 @@ export function TraceDetailPage({ token }: { token: string }) {
         <div><span>输入 / 输出 Token</span><strong>{integer(trace.prompt_tokens)} / {integer(trace.completion_tokens)}</strong></div>
         <div><span>开始时间</span><strong>{dateTime(trace.created_at)}</strong></div>
       </Card>
+      {detail.routing && <Card className="mb-3.5">
+        <PanelHeading title="意图识别与任务切换" />
+        <dl className="data-pairs">
+          <div><dt>识别方式</dt><dd>{routeNames[detail.routing.source]}</dd></div>
+          <div><dt>任务动作</dt><dd>{actionNames[detail.routing.action] ?? detail.routing.action}</dd></div>
+          <div><dt>模型提取字段</dt><dd>{detail.routing.slots.map(field => fieldNames[field] ?? field).join("、") || "—"}</dd></div>
+          {detail.routing.fallback_code && <div><dt>回退原因</dt><dd className="mono wrap">{detail.routing.fallback_code}</dd></div>}
+        </dl>
+      </Card>}
       {detail.decision && <Card className="mb-3.5">
         <PanelHeading title="客服决策" />
         <dl className="data-pairs">
@@ -145,12 +163,14 @@ export function TraceDetailPage({ token }: { token: string }) {
 
 function Timeline({ detail }: { detail: TraceDetail }) {
   const planningRounds = detail.decision?.planning_rounds ?? 0
+  const classifier = detail.routing && detail.routing.source !== "rule" ? 1 : 0
   const spans = [
     ...detail.tool_spans.map((span) => ({
       ...span, kind: "tool", type: "工具", label: span.name, meta: span.retryable ? "可重试" : null,
     })),
     ...detail.model_spans.map((span, index) => ({
-      ...span, kind: "model", type: index < planningRounds ? `模型规划 ${index + 1}` : "模型",
+      ...span, kind: "model", type: index < classifier ? "意图识别"
+        : index - classifier < planningRounds ? `模型规划 ${index + 1 - classifier}` : "模型",
       label: `${span.provider} / ${span.model}`, meta: `${integer(span.total_tokens)} token`, reason: null,
     })),
   ].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))

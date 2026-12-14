@@ -52,6 +52,7 @@ export function PeriodSelect({ days, onChange }: { days: number; onChange: (days
 }
 
 export const scenarios: Record<string, string> = {
+  ticket_progress: "工单跟进",
   return_overcharge: "还伞后继续计费",
   return_pending: "归还未关单核查",
   duplicate_payment: "疑似重复扣款",
@@ -69,6 +70,11 @@ export function scenarioName(value: string | null) {
 }
 
 const decisionNames = new Map([
+  ["ticket_feedback", "已反馈工单"],
+  ["ticket_lookup", "查询工单"],
+  ["task_paused", "已暂停"],
+  ["task_resumed", "已恢复"],
+  ["task_unavailable", "无待恢复事项"],
   ["review_available", "可申请复核"],
   ["resolved", "已查明"],
   ["evidence_missing", "证据不足"],

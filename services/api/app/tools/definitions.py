@@ -13,6 +13,7 @@ DESCRIPTIONS = {
     "search_stations": "按网点名、地标或设备编号查询候选网点及其当前状态。",
     "find_nearby_stations": "按位置和借伞或还伞目的查询附近在线网点。",
     "create_support_ticket": "为无法自动解决的问题创建幂等客服工单；不能退款或修改订单。",
+    "my_tickets": "查询当前登录用户的工单处理结果。",
 }
 
 
@@ -48,5 +49,5 @@ TOOL_DEFINITIONS = [
         strict=True,
     )
     for name, model in TOOL_ARGUMENT_MODELS.items()
-    if name != "report_station_fault"  # Only confirmed workflow logic can create reports.
+    if name not in {"report_station_fault", "ticket_feedback"}  # Workflow-only actions.
 ]

@@ -198,7 +198,7 @@ class OpenAICompatibleAdapter:
                     "schema": self._strict_schema(schema.model_json_schema()),
                 },
             }
-            response = await self._post_with_retry(body)
+            response = await self._post_with_retry(body, request.max_retries)
             payload = self._parse_json(response.text)
             if payload.get("usage"):
                 usage = self._usage(payload["usage"])
@@ -226,6 +226,9 @@ class OpenAICompatibleAdapter:
             result = schema.model_validate_json(content)
             await self._repository.complete(call.id, usage=usage, status="completed")
             return result
+        except asyncio.CancelledError:
+            await self._repository.complete(call.id, usage=usage, status="cancelled", error_code="CANCELLED")
+            raise
         except ValidationError as error:
             normalized = ModelGatewayError(
                 "Model output did not match the required schema",
@@ -248,8 +251,9 @@ class OpenAICompatibleAdapter:
             )
             raise
 
-    async def _post_with_retry(self, body: dict[str, Any]) -> httpx.Response:
-        for attempt in range(self._max_retries + 1):
+    async def _post_with_retry(self, body: dict[str, Any], retries: int | None = None) -> httpx.Response:
+        limit = self._max_retries if retries is None else retries
+        for attempt in range(limit + 1):
             try:
                 response = await self._client.post("chat/completions", json=body)
                 if response.is_error:
@@ -259,11 +263,11 @@ class OpenAICompatibleAdapter:
                 raise
             except (httpx.TimeoutException, httpx.RequestError) as error:
                 normalized = self._transport_error(error)
-                if attempt >= self._max_retries:
+                if attempt >= limit:
                     raise normalized from error
                 await self._retry_pause(attempt)
             except ModelGatewayError as error:
-                if not error.retryable or attempt >= self._max_retries:
+                if not error.retryable or attempt >= limit:
                     raise
                 await self._retry_pause(attempt)
         raise AssertionError("Retry loop exited unexpectedly")

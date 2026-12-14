@@ -57,6 +57,7 @@ export interface TraceDetail {
   tool_spans: (Span & { name: string; retryable: boolean; reason?: string | null })[]
   model_spans: (Span & { provider: string; model: string; total_tokens: number })[]
   decision?: { outcome: string; reason: string; planning_rounds: number } | null
+  routing?: { source: "rule" | "model" | "fallback"; action: string; slots: string[]; fallback_code: string | null } | null
 }
 
 export interface EvalRun {
@@ -107,15 +108,17 @@ export interface StationFault {
   last_reported_at: string
 }
 
-async function adminRequest<T>(path: string, token: string, method: "GET" | "POST", signal?: AbortSignal): Promise<T> {
+async function adminRequest<T>(path: string, token: string, method: "GET" | "POST", signal?: AbortSignal, body?: object): Promise<T> {
   const response = await fetch(`/api/v1/admin${path}`, {
     method,
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(body && { "Content-Type": "application/json" }) },
+    body: body ? JSON.stringify(body) : undefined,
     credentials: "omit",
     cache: "no-store",
     signal,
   })
   if (response.status === 401) throw new Error("管理员令牌无效，请重新登录。")
+  if (response.status === 409) throw new Error("记录已更新，请刷新后重新核对。")
   if (response.status === 404) throw new Error("资源不存在，或管理 API 尚未启用。")
   if (!response.ok) throw new Error(`请求失败（${response.status}），请重试。`)
   if (!response.headers.get("content-type")?.includes("application/json")) {
@@ -128,8 +131,8 @@ export function adminGet<T>(path: string, token: string, signal?: AbortSignal): 
   return adminRequest<T>(path, token, "GET", signal)
 }
 
-export function adminPost<T>(path: string, token: string): Promise<T> {
-  return adminRequest<T>(path, token, "POST")
+export function adminPost<T>(path: string, token: string, body?: object): Promise<T> {
+  return adminRequest<T>(path, token, "POST", undefined, body)
 }
 
 type Result<T> = { data: T; error?: never } | { data?: never; error: string }

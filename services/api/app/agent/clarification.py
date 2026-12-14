@@ -71,6 +71,8 @@ def choice_id(text: str, card: dict[str, Any], case: str) -> str | None:
 def select_order(state: AgentState, orders: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
     text = state["user_message"]
     card = state.get("previous_card") or {}
+    if corrected := re.search(r"(?:不是|说错了|记错了).*?[，,](?:而?是|改查|查)(.+)", text):
+        text = corrected[1]
     if chosen := choice_id(text, card, "billing_dispute"):
         return [order for order in orders if order["id"] == chosen], True
     candidates = orders
@@ -83,7 +85,11 @@ def select_order(state: AgentState, orders: list[dict[str, Any]]) -> tuple[list[
         return selection
     if card.get("case") == "return_pending" and card.get("orderId") and ORDER_REFERENCE.search(text):
         return [order for order in orders if order["id"] == card["orderId"]], True
-    if card.get("kind") == "billing" and (ORDER_REFERENCE.search(text) or FOLLOW_UP.search(text)
+    if card.get("case") == "ticket_progress" and card.get("orderId") and (
+        ORDER_REFERENCE.search(text) or re.search(r"复核|退款|退费|投诉|还伞后", text)
+    ):
+        return [order for order in orders if order["id"] == card["orderId"]], True
+    if card.get("kind") == "billing" and (state.get("resuming") or ORDER_REFERENCE.search(text) or FOLLOW_UP.search(text)
                                          or re.search(r"复核|退款|退费|投诉|人工|工单", text)):
         return [order for order in orders if order["id"] == card.get("orderId")], True
     recent = state.get("prior_user_messages", [])
