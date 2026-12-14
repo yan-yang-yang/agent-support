@@ -98,6 +98,21 @@ def _duplicate_payment(reads: dict[str, BaseModel | None]) -> Verdict:
     if isinstance(billing, BillingWindow) and isinstance(payments, Payments):
         settled = [entry for entry in payments.entries if entry.status == "captured"]
         reversed_holds = [entry for entry in payments.entries if entry.status == "authorization_reversed"]
+        if len(settled) == len(payments.entries) == 2 and billing.total_cents > 0 and all(
+            entry.amount_cents == billing.total_cents for entry in settled
+        ):
+            return Verdict(
+                "review_available", "查到两笔入账",
+                f"订单应付 {money(billing.total_cents)}，查到两笔已入账扣款，合计 {money(2 * billing.total_cents)}。",
+                "同一订单有两笔与账单金额相同的实际扣款。")
+        if len(settled) == 1 and len(payments.entries) == 2 and settled[0].amount_cents == billing.total_cents:
+            second = next((entry for entry in payments.entries if entry.status in {"pending", "authorized", "refunded"}), None)
+            if second:
+                label = {"pending": "处理中", "authorized": "预授权中", "refunded": "已退款"}[second.status]
+                return Verdict(
+                    "resolved", "支付记录核对",
+                    f"查到一笔已入账扣款 {money(billing.total_cents)}。另一笔 {money(second.amount_cents)} 的状态为{label}。",
+                    "另一笔记录未显示为第二笔已入账扣款。", (("另一笔记录", label),))
         if (len(settled) == len(reversed_holds) == 1 and len(payments.entries) == 2
                 and settled[0].amount_cents == billing.total_cents):
             paid, reversed_amount = money(billing.total_cents), money(reversed_holds[0].amount_cents)

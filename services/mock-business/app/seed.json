@@ -187,6 +187,9 @@
       "currency": "CNY"
     }
   ],
+  "pickup_results": {
+    "US202611160201": {"unlock": "succeeded", "pickup": "unknown"}
+  },
   "return_replay": {
     "US202611160301": {
       "station_id": "station-offline",

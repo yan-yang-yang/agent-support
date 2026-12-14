@@ -12,10 +12,14 @@ from .sites import nearby_tool, site_step
 from .return_pending import ReturnReply, return_pending_step
 from .state import AgentState, PlannedTool
 from .tickets import ticket_tool as progress_tool
+from .charge_review import pickup_step
 
 
 def next_tool(state: AgentState) -> PlannedTool | None:
     scenario = state["scenario"]
+    if scenario == "pickup_charge":
+        step = pickup_step(state)
+        return step if isinstance(step, dict) else None
     if scenario == "ticket_progress":
         return progress_tool(state)
     if scenario == "return_failure":

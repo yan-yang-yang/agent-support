@@ -9,6 +9,7 @@ from typing import Any
 import aiosqlite
 
 LABELS = {
+    "pickup_charge": "取伞计费核查", "duplicate_payment": "扣款复核",
     "return_pending": "归还核查", "return_failure": "还伞求助", "nearby_station": "网点查询",
     "billing_dispute": "费用核对", "borrow_unavailable": "借伞排查", "return_overcharge": "费用复核",
 }
@@ -86,8 +87,9 @@ async def save_transition(
            AND status IN ('waiting','paused') AND expires_at<=?""", (*key, stamp),
     )
     await db.execute(
-        """UPDATE conversation_tasks SET status='paused', updated_at=?
-           WHERE conversation_id=? AND user_id=? AND status='waiting'""", (stamp, *key),
+        """UPDATE conversation_tasks SET status=?, updated_at=?
+           WHERE conversation_id=? AND user_id=? AND status='waiting'""",
+        ("completed" if change.action == "refine" else "paused", stamp, *key),
     )
     if change.action == "pause":
         return

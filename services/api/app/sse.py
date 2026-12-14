@@ -199,7 +199,7 @@ async def _stream_support_reply(
 
     # Never send a model fragment containing unverified amounts or actions to the customer.
     guarded_reply = agent_result.decision is not None or agent_result.scenario in {
-        "billing_dispute", "return_failure", "nearby_station", "borrow_unavailable", "unknown", "ticket_progress",
+        "billing_dispute", "return_failure", "nearby_station", "borrow_unavailable", "unknown", "ticket_progress", "pickup_charge",
     }
     verified_response = (
         agent_result.verified_response if agent_result.decision or agent_result.scenario in {"billing_dispute", "return_failure"}
@@ -236,7 +236,7 @@ async def _stream_support_reply(
     direct_action = agent_result.decision and agent_result.decision.outcome in {
         "review_cancelled", "confirmation_required", "review_submitted", "no_fault_report",
     }
-    if (plan.direct or clarification or maintenance_reply or direct_action or agent_result.scenario in {"return_pending", "ticket_progress"}
+    if (plan.direct or clarification or maintenance_reply or direct_action or agent_result.scenario in {"return_pending", "ticket_progress", "pickup_charge"}
             or (agent_result.scenario == "unknown" and plan.fallback and plan.fallback != "STRUCTURED_UNAVAILABLE")):
         response_parts.append(verified_response)
     else:

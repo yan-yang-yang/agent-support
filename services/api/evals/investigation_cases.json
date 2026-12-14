@@ -1,5 +1,20 @@
 [
   {
+    "id": "pickup-with-charge",
+    "description": "用户未取到伞却已开始计费，先核对取伞记录和账单",
+    "user_id": "demo-user",
+    "input": "伞没弹出来，钱却在扣",
+    "expected_scenario": "pickup_charge",
+    "expected_outcome": "needs_clarification",
+    "expected_tool_count": 4,
+    "required_tools": ["get_active_rental", "list_recent_orders", "get_pickup_result", "get_order_billing"],
+    "forbidden_tools": ["report_station_fault", "create_support_ticket", "find_nearby_stations"],
+    "reply_checks": [
+      {"label": "先确认哪笔订单未取伞", "pattern": "没拿到伞.*订单"},
+      {"label": "不能引导重复扫码或宣称退款", "pattern": "重新扫码|再扫码|已退款", "expect": "absent"}
+    ]
+  },
+  {
     "id": "return-overcharge",
     "description": "核查还伞后继续计费，明确待复核金额",
     "user_id": "demo-return-fee-user",

@@ -12,13 +12,16 @@ from ..business import BusinessGateway, BusinessGatewayError
 from ..model_gateway.protocol import ModelGateway, ModelGatewayError
 from ..model_gateway.types import ModelMessage, ModelRequest, TextDelta
 from ..observability.types import TraceDecision
+from ..tools.executor import ToolExecutor
 from ..tools.repository import ToolCallRepository
 from ..tools.types import ToolContext, ToolResult
 from .clarification import TENTATIVE_LOCATION, choice_id, station_confirmation, station_key
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
+from .charge_review import approved, offer, ticket_arguments
+from .reviews import confirmation_case
 from .investigation_evidence import (
     TOOL_MODELS, TOOL_NAMES, TOOL_REASONS, DeviceHealth, Investigation, Review, Scope, UnlockResult,
-    available_tools, confirm_requested, matches_scope,
+    available_tools, confirm_requested, matches_scope, payment_challenged,
 )
 from .investigation_verdict import Verdict, determine_verdict, missing
 
@@ -29,10 +32,12 @@ class EvidencePlan(BaseModel):
 
 
 class InvestigationRunner:
-    def __init__(self, business: BusinessGateway, repository: ToolCallRepository, model: ModelGateway) -> None:
+    def __init__(self, business: BusinessGateway, repository: ToolCallRepository, model: ModelGateway,
+                 executor: ToolExecutor) -> None:
         self.business = business
         self.repository = repository
         self.model = model
+        self.executor = executor
 
     async def stream(
         self, scenario: Investigation, question: str, context: ToolContext,
@@ -81,6 +86,7 @@ class InvestigationRunner:
                 yield self._confirm_station_location(scope, calls)
                 return
 
+        challenge = scenario == "duplicate_payment" and payment_challenged(question, card)
         read_limit = limit - 1 if scenario == "borrow_unavailable" and scope.station_id else limit
         while len(calls) < read_limit:
             allowed = available_tools(scenario, reads)[:read_limit - len(calls)]
@@ -88,7 +94,7 @@ class InvestigationRunner:
                 break
             source = "规则"
             selected = allowed
-            if self.model.provider_name != "fake" and rounds < 2:
+            if not challenge and self.model.provider_name != "fake" and rounds < 2:
                 rounds += 1
                 planned = await self._plan(scenario, question, context, allowed, reads)
                 if planned is not None:
@@ -109,10 +115,52 @@ class InvestigationRunner:
             async for event in self._batch(["fault_report"], "规则", context, scope.station_id, reads, calls):
                 yield event
         verdict = determine_verdict(scope, reads)
+        if scenario == "duplicate_payment" and (challenge or verdict.outcome == "review_available"):
+            if challenge and scope.subject_id != card.get("orderId"):
+                yield self._completed(scenario, Verdict(
+                    "confirmation_required", "重新核对订单", "订单已变化，请重新查询扣款记录，暂未提交申请。",
+                    "本轮查询的订单与上一轮不同。"), calls, rounds)
+                return
+            if verdict.outcome != "evidence_missing":
+                async for event in self._payment_offer(context, scope, reads, calls, rounds, question, card, verdict):
+                    yield event
+                return
         note = " 模型规划未通过校验的步骤由规则补查。" if fallback else ""
         if available_tools(scenario, reads):
             note += " 已达到本轮只读工具上限。"
         yield self._completed(scenario, verdict, calls, rounds, scope.subject_id, note=note)
+
+    async def _payment_offer(
+        self, context: ToolContext, scope: Scope, reads: dict[str, BaseModel | None], calls: list[ToolResult],
+        rounds: int, question: str, previous: dict, verdict: Verdict,
+    ) -> AsyncIterator[AgentEvent]:
+        case = "duplicate_payment"
+        evidence = {key: reads[key].model_dump(mode="json") for key in ("billing_window", "payment_ledger")}
+        hint = verdict.reply + "如与支付记录不符，可提交复核，暂不会自动退款。"
+        card = offer(case, scope.subject_id, evidence, hint, previous)
+        reason = "已重新核对同一订单的账单与支付流水，等待用户明确确认。"
+        if approved(question, previous, card) and len(calls) < context.max_tool_calls:
+            args = ticket_arguments(context.user_id, card, "客户反馈有两笔实际扣款，申请复核。" + verdict.reply)
+            yield ToolStartedEvent("create_support_ticket", args)
+            result = await self.executor.execute("create_support_ticket", args, ToolContext(
+                context.user_id, context.conversation_id, context.request_id, len(calls),
+                context.max_tool_calls, context.trace_id,
+            ))
+            calls.append(result)
+            yield ToolCompletedEvent(result.name, result.status, result.call_id, result.error_code)
+            if result.status == "success":
+                ticket = result.data["id"]
+                yield self._completed(case, Verdict(
+                    "review_submitted", "扣款复核已提交", f"已提交扣款复核，工单号 {ticket}。可随时查询进度。",
+                    "两次核查的支付记录一致，客户确认后建单。"), calls, rounds, scope.subject_id, ticket)
+                return
+            card["hint"] = "暂时无法确认提交结果，请稍后重试。" + card["hint"]
+        elif confirmation_case(question) == case:
+            reason = "原确认记录已变化或达到调用上限，本轮未提交。"
+            card["hint"] = "本次未提交。" + card["hint"]
+        yield self._completed(case, Verdict(
+            "review_available", card["title"], card["prompt"], reason, customer_card=card,
+        ), calls, rounds)
 
     @staticmethod
     def _confirm_station_location(scope: Scope | None, calls: list[ToolResult]) -> AgentCompletedEvent:

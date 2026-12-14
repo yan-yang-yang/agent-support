@@ -12,9 +12,14 @@ from .router import borrow_restriction
 from .sites import site_step, usable_stations
 from .state import AgentState
 from .tickets import ticket_reply
+from .charge_review import pickup_step
 
 
 def compose_result(state: AgentState) -> tuple[str, dict[str, Any] | None]:
+    if state["scenario"] == "pickup_charge":
+        step = pickup_step(state)
+        assert isinstance(step, tuple)
+        return step
     if state["scenario"] == "ticket_progress":
         return ticket_reply(state)
     if state["scenario"] == "return_failure":

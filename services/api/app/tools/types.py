@@ -9,6 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 ToolName: TypeAlias = Literal[
     "get_active_rental",
     "get_return_confirmation",
+    "get_pickup_result",
     "list_recent_orders",
     "get_order_billing",
     "get_station_status",
@@ -92,6 +93,7 @@ TOOL_ARGUMENT_MODELS: dict[str, type[StrictArguments]] = {
     "list_recent_orders": ListRecentOrdersArguments,
     "get_order_billing": GetOrderBillingArguments,
     "get_return_confirmation": GetOrderBillingArguments,
+    "get_pickup_result": GetOrderBillingArguments,
     "get_station_status": GetStationStatusArguments,
     "search_stations": SearchStationsArguments,
     "report_station_fault": GetStationStatusArguments,
@@ -108,6 +110,12 @@ class RentalRecord(BaseModel):
     station_id: str
     started_at: str
     status: str
+
+
+class PickupResult(BaseModel):
+    order_id: str
+    unlock: Literal["unknown", "succeeded", "failed"]
+    pickup: Literal["unknown", "taken", "not_taken"]
 
 
 class ReturnConfirmationRecord(BaseModel):

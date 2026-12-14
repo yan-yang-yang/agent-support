@@ -6,6 +6,7 @@ from ..observability.types import TraceDecision
 
 Scenario = Literal[
     "ticket_progress",
+    "pickup_charge",
     "return_failure",
     "return_pending",
     "billing_dispute",

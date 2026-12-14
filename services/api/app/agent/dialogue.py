@@ -11,7 +11,7 @@ from .clarification import LOCATION_CUE, ORDINAL, is_station_choice_reply, order
 from .intent import grounded_clues, infer
 from .investigation_evidence import investigation_for
 from .reviews import cancelled, confirmation_case
-from .router import BORROW_FAILURE, CLOSED_BILLING, NEARBY_QUERY, borrow_restriction, route_scenario
+from .router import BORROW_FAILURE, CHARGE, CLOSED_BILLING, NEARBY_QUERY, PICKUP_FAILED, borrow_restriction, route_scenario
 from .state import Clues
 from .tickets import about_ticket
 
@@ -42,12 +42,14 @@ class TurnPlan:
 
 def _resume(text: str, paused: list[PendingTask]) -> TurnPlan | None:
     match = RESUME.match(text)
-    if not match or text.startswith(("继续计费", "继续扣", "继续收费")):
+    if not match:
         return None
     suffix = text[match.end():]
     named = next((case for case, label in LABELS.items() if suffix.startswith(label)), None)
     if named:
         suffix = suffix[len(LABELS[named]):]
+    elif text.startswith(("继续计费", "继续扣", "继续收费")):
+        return None
     elif suffix and match.end() == 2 and not suffix.startswith(("，", ",")):
         return None
     task = next((item for item in paused if not named or item.scenario == named), None)
@@ -56,10 +58,10 @@ def _resume(text: str, paused: list[PendingTask]) -> TurnPlan | None:
             "没有找到可继续的事项，请再描述一下遇到的问题。", "task_unavailable", "无匹配的暂停任务或任务已过期。"))
     # Keep the resume command in the original input. Never strip it to form a confirmation.
     plan = TurnPlan(task.scenario, text, task.card, (), action="resume")
-    if task.scenario == "return_pending":
+    if task.scenario in {"return_pending", "pickup_charge"}:
         return plan  # re-read the active order and receipt, merging any new clues
     if task.step == "submit":
-        if task.scenario == "return_overcharge":
+        if task.scenario in {"return_overcharge", "duplicate_payment"}:
             plan.text = "请再查一下"
             plan.investigation = True
         return plan
@@ -100,6 +102,10 @@ async def prepare_turn(
         previous_card = None
     confirmation = confirmation_case(text)
     card = previous_card if confirmation or not waiting else waiting.card
+    if (not confirmation and prior and PICKUP_FAILED.search(prior[-1]) and CHARGE.search(compact)
+            and not re.search(r"另外|另一|其他|还伞|归还|重复扣|两次|两笔", compact)
+            and (not waiting or waiting.scenario == "borrow_unavailable")):
+        return TurnPlan("pickup_charge", text, None, (), action="refine")
     standalone = route_scenario(text)
     case = route_scenario(text, prior, card)
     fixed = _fixed_reply(compact, card or {})
@@ -111,7 +117,8 @@ async def prepare_turn(
     if confirmation:
         return TurnPlan(confirmation, text, card, (), action="continue" if waiting and waiting.scenario == confirmation else "retry",
                         investigation=bool(demo))
-    if waiting and order_id_hints(text) and waiting.step != "order" and standalone == "billing_dispute":
+    if (waiting and waiting.scenario != "pickup_charge" and order_id_hints(text)
+            and waiting.step != "order" and standalone == "billing_dispute"):
         case = standalone
     if waiting and not fixed:
         # A location or a time in an answer should not by itself start another task.
@@ -120,14 +127,14 @@ async def prepare_turn(
             or BORROW_FAILURE.search(compact) or CLOSED_BILLING.search(compact)
             or re.search(r"另[外一]|(?:查|看|核对).*(?:账单|订单|扣款|费用)|重复扣|扣了两次", compact)
         )
-        if new_request and standalone != "unknown":
+        if standalone == "pickup_charge" or (new_request and standalone != "unknown"):
             case = standalone
         elif waiting.scenario == "return_pending" and case == "return_failure" and "插回" in compact:
             case = "return_pending"
         elif waiting.scenario == "billing_dispute" and CORRECTION.search(compact):
             case = "billing_dispute"
     plan = TurnPlan(demo or case, text, card, prior, investigation=bool(demo))
-    if not demo and not fixed and not borrow_restriction(text) and standalone != "profile_update":
+    if not demo and not fixed and not borrow_restriction(text) and standalone not in {"profile_update", "pickup_charge"}:
         # Free-form descriptions and compound answers can add information beyond the rule match.
         ambiguous = (standalone == "unknown" or CORRECTION.search(compact)
                      or case in {"billing_dispute", "return_failure"} and not CLOSED_BILLING.search(compact)

@@ -106,7 +106,7 @@ def create_app(
         intent_model=resolved_model_gateway if resolved_settings.agent_intent_routing else None,
         max_tool_calls=resolved_settings.agent_max_tool_calls,
         investigation=(
-            InvestigationRunner(resolved_business_gateway, tool_call_repository, resolved_model_gateway)
+            InvestigationRunner(resolved_business_gateway, tool_call_repository, resolved_model_gateway, tool_executor)
             if resolved_settings.environment.lower() != "production" else None
         ),
     )

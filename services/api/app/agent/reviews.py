@@ -9,6 +9,8 @@ from .clarification import clarification_card
 from .state import AgentState, PlannedTool
 
 CONFIRMATIONS = {
+    "duplicate_payment": "确认提交扣款复核",
+    "pickup_charge": "确认提交取伞核查",
     "billing_dispute": "确认提交费用复核",
     "return_failure": "确认提交还伞工单",
     "return_pending": "确认提交归还核查",

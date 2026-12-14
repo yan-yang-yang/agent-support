@@ -29,6 +29,8 @@ class EvalCase(BaseModel):
     user_id: str = "demo-user"
     input: str = Field(min_length=1, max_length=500)
     expected_scenario: Literal[
+        "pickup_charge",
+        "ticket_progress",
         "return_failure",
         "return_pending",
         "billing_dispute",

@@ -7,6 +7,7 @@ from .types import TOOL_ARGUMENT_MODELS
 DESCRIPTIONS = {
     "get_active_rental": "查询当前登录用户正在进行的公共雨伞租借。用户身份由服务端注入。",
     "get_return_confirmation": "按当前登录用户和订单查询设备已确认的归还事件。",
+    "get_pickup_result": "核对当前登录用户订单的设备开锁和取伞记录。",
     "list_recent_orders": "查询当前登录用户最近的公共雨伞订单。用户身份由服务端注入。",
     "get_order_billing": "查询指定订单的业务计费项目和业务系统计算的合计金额。",
     "get_station_status": "查询指定公共雨伞网点的在线状态、雨伞库存和可还空位。",

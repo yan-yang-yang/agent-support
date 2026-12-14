@@ -14,6 +14,7 @@ from .types import (
     ListRecentOrdersArguments,
     OrderRecord,
     PublicTicket,
+    PickupResult,
     RentalRecord,
     ReturnConfirmationRecord,
     SearchStationsArguments,
@@ -103,6 +104,12 @@ class ToolExecutor:
         if name == "get_active_rental":
             rental = await self._gateway.get_active_rental(context.user_id)
             return RentalRecord.model_validate(rental).model_dump(mode="json") if rental else None
+
+        if name == "get_pickup_result":
+            result = PickupResult.model_validate(await self._gateway.get_pickup_result(context.user_id, arguments.order_id))
+            if result.order_id != arguments.order_id:
+                raise BusinessGatewayError("Pickup order mismatch", safe_code="PICKUP_ORDER_MISMATCH")
+            return result.model_dump()
 
         if name == "get_return_confirmation":
             assert isinstance(arguments, GetOrderBillingArguments)

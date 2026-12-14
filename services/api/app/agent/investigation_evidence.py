@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import re
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, NonNegativeInt
@@ -8,6 +9,7 @@ from pydantic import AwareDatetime, BaseModel, NonNegativeInt
 from ..tools.types import StationFaultRecord
 from .clarification import LOCATION_CUE, choice_id, is_clarification, order_id_hints, station_key
 from .router import CLOSED_BILLING, RETURN_CLAIM, borrow_restriction, route_scenario
+from .reviews import DECLINE, confirmation_case
 
 
 Investigation = Literal["return_overcharge", "duplicate_payment", "borrow_unavailable"]
@@ -121,6 +123,17 @@ def confirm_requested(text: str) -> bool:
     return text.strip().rstrip("。.!！").strip() == REVIEW_CONFIRMATION
 
 
+def payment_challenged(text: str, card: dict) -> bool:
+    if (card.get("case") != "duplicate_payment" or not card.get("orderId") or DECLINE.search(text)
+            or re.search(r"另外|另一单|换个订单|还伞|借伞|归还|扫码", text)):
+        return False
+    return bool(
+        confirmation_case(text) == "duplicate_payment"
+        or re.search(r"复核|再核对|我确定.*扣|两笔都扣|还是扣了|两次都扣|不同意|有异议", text)
+        or (text == "请再查一下" and card.get("step") == "submit")
+    )
+
+
 def investigation_for(user_id: str, text: str, previous_card: dict | None = None) -> Investigation | None:
     scenario = PROFILES.get(user_id.partition("~")[0])
     if scenario == "return_overcharge" and confirm_requested(text):
@@ -137,6 +150,8 @@ def investigation_for(user_id: str, text: str, previous_card: dict | None = None
         if return_context and CLOSED_BILLING.search(compact) and "费用" in compact:
             return scenario
     elif scenario == "duplicate_payment":
+        if payment_challenged(compact, previous_card or {}):
+            return scenario
         if any(word in compact for word in ("扣了两次", "扣了2次", "扣了两笔", "重复扣", "两笔扣款", "两次扣款")):
             return scenario
     elif scenario == "borrow_unavailable":

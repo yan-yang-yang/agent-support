@@ -10,6 +10,7 @@ from .tickets import about_ticket
 
 
 PROGRESS_LABELS: dict[Scenario, tuple[str, str, str]] = {
+    "pickup_charge": ("识别取伞计费问题", "核对开锁、取伞和计费", "整理核查信息"),
     "ticket_progress": ("识别工单", "核对处理进度", "整理处理结果"),
     "return_failure": ("识别还伞问题", "调用租借与网点工具", "整理处理建议"),
     "return_pending": ("识别还伞计费问题", "核对订单和归还记录", "整理核查信息"),
@@ -22,6 +23,8 @@ PROGRESS_LABELS: dict[Scenario, tuple[str, str, str]] = {
     "unknown": ("识别用户问题", "检查可处理范围", "提供下一步建议"),
 }
 
+PICKUP_FAILED = re.compile(r"没(?:能|有)?(?:拿到|取到|弹出|出)伞|伞没(?:有)?(?:弹|出|拿到|取到)|取不出|没拿到|没取到|没弹出|没出伞")
+CHARGE = re.compile(r"计费|收费|扣费|扣款|扣钱|扣了|在扣|扣我|起单|生成.*订单")
 BORROW_FAILURE = re.compile(
     r"借不出|借不了|借伞失败|不出伞|没出伞|伞没弹|没弹出|不开锁|扫不上|扫不了|扫不出|扫不到|扫描失败|"
     r"(?:扫码|扫了码?|扫.*二维码|二维码扫).{0,10}(?:失败|没反应|无反应|没用|不成功|报错|识别不了|异常|系统繁忙)"
@@ -54,6 +57,13 @@ def route_scenario(
     card = previous_card or {}
     if about_ticket(text.strip(), card):
         return "ticket_progress"
+    if PICKUP_FAILED.search(compact) and CHARGE.search(compact):
+        return "pickup_charge"
+    if is_clarification(card, "pickup_charge") and (
+        compact in {"是这笔，没拿到伞", "不是这笔", "伞已经拿到了", "我没拿到伞"}
+        or order_id_hints(text) or ORDINAL.fullmatch(compact)
+    ):
+        return "pickup_charge"
     confirmation = confirmation_case(text)
     if confirmation == "billing_dispute":
         return "billing_dispute"

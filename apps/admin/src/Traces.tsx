@@ -90,6 +90,7 @@ export function TracesPage({ token }: { token: string }) {
 
 const routeNames = { rule: "规则识别", model: "模型辅助识别", fallback: "回退到规则" }
 const actionNames: Record<string, string> = {
+  refine: "补充后重新识别",
   start: "开始处理", switch: "切换问题", pause: "暂停", resume: "恢复", correct: "更正线索",
   continue: "继续处理", cancel: "取消", retry: "等待重试",
 }

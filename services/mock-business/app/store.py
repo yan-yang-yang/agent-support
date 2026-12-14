@@ -49,6 +49,7 @@ class SeedStore:
         }
         self._return_confirmations = seed.get("return_confirmations", {})
         self._return_replay = seed.get("return_replay", {})
+        self._pickup_results = seed.get("pickup_results", {})
         self._stations: dict[str, dict[str, object]] = {
             item["id"]: item for item in seed["stations"]
         }
@@ -96,6 +97,12 @@ class SeedStore:
         if billing is None:
             raise BusinessRecordNotFoundError(f"Billing not found: {order_id}")
         return Billing.model_validate(deepcopy(billing))
+
+    def get_pickup_result(self, user_id: str, order_id: str) -> dict:
+        order = self._orders.get(order_id)
+        if not order or order["user_id"] != self._resolve_user_id(user_id):
+            raise BusinessRecordNotFoundError("Order not found for this user")
+        return {"order_id": order_id, **self._pickup_results.get(order_id, {"unlock": "unknown", "pickup": "unknown"})}
 
     def get_return_confirmation(self, user_id: str, order_id: str) -> ReturnConfirmation:
         owner = self._resolve_user_id(user_id)

@@ -73,6 +73,14 @@ def list_orders(
         raise not_found(error) from error
 
 
+@router.get("/users/{user_id}/orders/{order_id}/pickup", dependencies=[Depends(require_internal_token)])
+def pickup_result(user_id: str, order_id: str, store: SeedStore = Depends(get_store)) -> dict:
+    try:
+        return store.get_pickup_result(user_id, order_id)
+    except BusinessRecordNotFoundError as error:
+        raise not_found(error) from error
+
+
 @router.get(
     "/users/{user_id}/orders/{order_id}/return-confirmation",
     response_model=ReturnConfirmation,

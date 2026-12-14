@@ -10,6 +10,12 @@ URL = "/v1/support-tickets"
 CONFIG = {"internal_token": "test-internal-token"}
 
 
+def test_pickup_confirmation_requires_order_owner_and_is_independent_of_unlock(client):
+    path = "/v1/users/demo-user/orders/US202611160201/pickup"
+    assert client.get(path).json() == {"order_id": "US202611160201", "unlock": "succeeded", "pickup": "unknown"}
+    assert client.get(path.replace("demo-user", "demo-billing-user")).status_code == 404
+
+
 def create(client, owner=OWNER):
     response = client.post(URL, json={
         "user_id": owner, "category": "return_failure",

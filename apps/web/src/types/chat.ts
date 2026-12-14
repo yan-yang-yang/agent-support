@@ -65,7 +65,7 @@ export interface ClarificationOption {
 export interface ClarificationCardData {
   kind: "clarification"
   ticketId?: string
-  case: "billing_dispute" | "borrow_unavailable" | "return_pending" | "return_failure" | "nearby_station" | "ticket_progress"
+  case: "billing_dispute" | "borrow_unavailable" | "return_pending" | "return_failure" | "nearby_station" | "ticket_progress" | "pickup_charge" | "duplicate_payment"
   candidateIds: string[]
   title?: string
   prompt?: string
