@@ -56,7 +56,7 @@ def choice_id(text: str, card: dict[str, Any], case: str) -> str | None:
         return None
     candidates = card.get("candidateIds", [])
     reply = _short_reply(text)
-    if case == "borrow_unavailable" and len(candidates) == 1:
+    if case in {"borrow_unavailable", "nearby_station", "return_failure"} and len(candidates) == 1:
         proposed = card.get("stationName", "")
         named = re.sub(r"^(?:是的[，,]?|是|就在|在)", "", reply)
         if reply in STATION_ACCEPT or (proposed and station_key(named) == station_key(proposed)):
@@ -81,7 +81,10 @@ def select_order(state: AgentState, orders: list[dict[str, Any]]) -> tuple[list[
             candidates = [order for order in orders if order["id"] in previous_ids]
     if selection := _order_clues(text, candidates):
         return selection
-    if card.get("kind") == "billing" and (ORDER_REFERENCE.search(text) or FOLLOW_UP.search(text)):
+    if card.get("case") == "return_pending" and card.get("orderId") and ORDER_REFERENCE.search(text):
+        return [order for order in orders if order["id"] == card["orderId"]], True
+    if card.get("kind") == "billing" and (ORDER_REFERENCE.search(text) or FOLLOW_UP.search(text)
+                                         or re.search(r"复核|退款|退费|投诉|人工|工单", text)):
         return [order for order in orders if order["id"] == card.get("orderId")], True
     recent = state.get("prior_user_messages", [])
     previous = recent[-1] if recent else ""

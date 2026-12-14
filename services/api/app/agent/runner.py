@@ -10,6 +10,7 @@ from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedE
 from .graph import build_support_graph
 from .investigation import InvestigationRunner
 from .investigation_evidence import investigation_for
+from .reviews import CONFIRMATIONS, cancelled, confirmation_case
 from .router import PROGRESS_LABELS, progress_labels
 from .state import AgentState
 
@@ -46,6 +47,27 @@ class AgentRunner:
         prior_user_messages: tuple[str, ...] = (),
         previous_card: dict[str, Any] | None = None,
     ) -> AsyncIterator[AgentEvent]:
+        card = previous_card or {}
+        case = card.get("case")
+        confirmation = confirmation_case(content)
+        if cancelled(content) and case in CONFIRMATIONS and (
+            card.get("review") or card.get("kind") == "clarification" or card.get("outcome") == "review_available"
+        ):
+            yield self._action_result(case, "本次申请未提交。如需继续核查，可以再告诉我。",
+                                      "review_cancelled", "用户取消了待确认的申请。")
+            return
+        if confirmation in {"billing_dispute", "return_failure", "return_pending"}:
+            if case == confirmation and card.get("outcome") == "review_submitted" and card.get("ticketId"):
+                yield self._action_result(case, f"这笔申请已提交，工单号 {card['ticketId']}。",
+                                          "review_submitted", "复用当前会话中的工单。", card)
+                return
+            if case != confirmation or not (
+                (card.get("review") or {}).get("case") == confirmation
+                or (case == "return_pending" and card.get("step") == "submit")
+            ):
+                yield self._action_result(confirmation, "当前没有可提交的申请，请先核对订单。",
+                                          "confirmation_required", "缺少当前会话有效的确认卡。")
+                return
         previous_tools: AgentResult | None = None
         if self._investigation and (scenario := investigation_for(user_id, content, previous_card)):
             context = ToolContext(
@@ -101,12 +123,21 @@ class AgentRunner:
 
         card = current.get("card")
         decision = current.get("decision")
-        if decision is None and card and card.get("kind") == "clarification":
+        if decision is None and card and card.get("ticketId"):
+            decision = TraceDecision("review_submitted", "用户确认后提交核查工单。", 0)
+        elif decision is None and card and card.get("review"):
+            decision = TraceDecision("review_available", "已核对订单，等待用户确认是否提交。", 0)
+        elif decision is None and card and card.get("kind") == "clarification":
             if card["case"] == "billing_dispute":
                 reason = "待确认要查询的订单"
+            elif card.get("step") == "purpose":
+                reason = "待确认借伞或还伞需求"
             else:
                 reason = "待确认推测的网点" if card.get("candidateIds") else "缺少网点信息"
             decision = TraceDecision("needs_clarification", reason, 0)
+        elif (current["scenario"] == "borrow_unavailable" and not current.get("safe_fallback")
+              and "report_station_fault" not in current["executed_tools"]):
+            decision = TraceDecision("no_fault_report", "订单、账户或库存限制，未计入设备报修。", 0)
         elif current["scenario"] == "borrow_unavailable" and not current.get("safe_fallback"):
             report = next((result.get("data") for result in current["tool_results"] if result["name"] == "report_station_fault"), None)
             note = f"报修 {report['id']}，状态 {report['status']}，24 小时独立报告 {report['reporter_count']} 人。" if report else "报修登记未成功。"
@@ -123,6 +154,13 @@ class AgentRunner:
                 decision=decision,
             )
         )
+
+    @staticmethod
+    def _action_result(case: str, text: str, outcome: str, reason: str, card: dict | None = None) -> AgentCompletedEvent:
+        return AgentCompletedEvent(AgentResult(
+            scenario=case, verified_response=text, card=card, executed_tools=(), tool_results=(),
+            safe_fallback=False, error_code=None, decision=TraceDecision(outcome, reason, 0),
+        ))
 
     async def run_turn(
         self,

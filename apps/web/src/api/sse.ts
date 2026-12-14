@@ -3,6 +3,7 @@ import { API_BASE_URL } from "@/api/config"
 import type { BusinessCardData, ProgressStep } from "@/types/chat"
 
 export type SupportStreamEvent =
+  | { type: "card.expired"; data: { requestId: string } }
   | { type: "message.started"; data: { requestId: string; traceId: string; assistantId: string; message: MessageWire } }
   | { type: "progress.updated"; data: { steps: ProgressStep[] } }
   | { type: "assistant.delta"; data: { delta: string } }
@@ -15,6 +16,7 @@ interface StreamMessageOptions {
   conversationId: string
   content: string
   requestId: string
+  replyTo?: string
   signal: AbortSignal
   onEvent: (event: SupportStreamEvent) => void
 }
@@ -28,7 +30,7 @@ export async function streamMessage(options: StreamMessageOptions): Promise<void
       Accept: "text/event-stream",
       "X-Request-ID": options.requestId,
     },
-    body: JSON.stringify({ content: options.content, request_id: options.requestId }),
+    body: JSON.stringify({ content: options.content, request_id: options.requestId, reply_to: options.replyTo }),
     signal: options.signal,
   })
 

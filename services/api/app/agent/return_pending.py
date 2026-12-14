@@ -8,11 +8,12 @@ from typing import Any
 
 from ..observability.types import TraceDecision
 from .clarification import LOCATION_CUE, TENTATIVE_LOCATION, choice_id, clarification_card, order_id_hints
+from .reviews import CANCEL_OPTION, CONFIRMATIONS
 from .state import AgentState, PlannedTool
 
 
 CASE = "return_pending"
-CONFIRM = "确认提交归还核查"
+CONFIRM = CONFIRMATIONS[CASE]
 PHYSICAL_OPTIONS = [
     {"label": "伞已留在伞桩", "reply": "伞已留在伞桩"},
     {"label": "伞还在我手上", "reply": "伞还在我手上"},
@@ -43,6 +44,8 @@ def _clarify(
 ) -> ReturnReply:
     card = clarification_card(CASE, "归还核查", prompt, candidate_ids or [], options or [], hint=hint)
     card.update({"step": step, "returnContext": context})
+    if step == "submit":
+        card["alternative"] = CANCEL_OPTION
     return ReturnReply(prompt, TraceDecision(outcome, reason, 0), card)
 
 
@@ -57,13 +60,6 @@ def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
     if previous.get("case") != CASE:
         previous = {}
 
-    if compact == CONFIRM and previous.get("outcome") == "review_submitted" and previous.get("ticketId"):
-        return ReturnReply(
-            f"已提交归还核查，工单号 {previous['ticketId']}。运营人员会核对订单和归还记录。",
-            TraceDecision("review_submitted", "沿用当前会话已提交的核查工单。", 0),
-            previous,
-        )
-
     active = _result(state, "get_active_rental")
     if active is None:
         return {"name": "get_active_rental", "arguments": {}}
@@ -74,6 +70,22 @@ def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
     order_id = rental["order_id"] if rental else None
     hints = order_id_hints(text)
     if not rental or rental["status"] != "active" or (hints and hints != {order_id.upper()}):
+        if hints:
+            recent = _result(state, "list_recent_orders")
+            if recent is None:
+                return {"name": "list_recent_orders", "arguments": {"limit": 20}}
+            if recent["status"] != "success":
+                return ReturnReply("抱歉，暂时无法查询历史订单，请稍后再试。", TraceDecision("evidence_missing", "订单列表查询失败。", 0))
+            match = next((row for row in recent["data"] if hints == {row["id"].upper()}), None)
+            if match and match["status"] == "completed":
+                return ReturnReply(
+                    f"订单 {match['id']} 在系统中已结束。请刷新订单页。如果费用有疑问，可以回复「查这笔账单」。",
+                    TraceDecision("resolved", "用户提供的订单已结束，未提交在途核查。", 0),
+                    {"kind": "investigation", "case": CASE, "outcome": "resolved", "title": "订单已结束",
+                     "orderId": match["id"], "facts": [{"label": "订单状态", "value": "已结束"}]},
+                )
+            return ReturnReply("暂时无法匹配这笔进行中的订单，请核对订单页的借伞时间或回复「查询最近订单」。",
+                               TraceDecision("evidence_missing", "未查到匹配的在途订单，停止重复索要单号。", 0))
         follow_up = previous.get("step") == "order"
         prompt = "能发一下仍在计费的订单号吗？" if follow_up else "页面上的订单现在是什么状态？"
         options = [{"label": "订单已结束，费用不对", "reply": "订单已结束，费用不对"}]
@@ -95,12 +107,18 @@ def return_pending_step(state: AgentState) -> PlannedTool | ReturnReply:
     receipt = receipt_result["data"]
     verified_at = receipt["confirmed_at"]
     if verified_at:
+        if context.get("confirmedAt") != verified_at or context.get("stationId") != receipt["station_id"]:
+            step = None
+        context["confirmedAt"] = verified_at
         context["stationId"] = receipt["station_id"]
         reason = "设备已确认归还，在途订单仍为进行中。"
         time = datetime.fromisoformat(verified_at).strftime("%H:%M")
         hint = f"设备已在 {time} 确认归还，订单页面仍在计费，可以提交核查。"
         return _review(state, rental, context, step, compact, reason, hint, verified_at)
 
+    if context.pop("confirmedAt", None):
+        context = {"orderId": order_id}
+        step = None
     if re.search(r"伞还在.*手[上里]|伞在.*手[上里]|伞取出来了|没插进去|没能插进去|伞带走了", compact):
         return ReturnReply(
             "雨伞还在您手上。这笔订单仍在计费，请到可还网点归还，并确认页面显示订单结束。",

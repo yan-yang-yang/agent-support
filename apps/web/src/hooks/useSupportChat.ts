@@ -90,7 +90,7 @@ export function useSupportChat() {
   }, [])
 
   const sendMessage = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, replyTo?: string) => {
       const content = rawText.trim()
       if (!content || isStreaming || activeController.current) return
 
@@ -111,7 +111,12 @@ export function useSupportChat() {
         { id: assistantTempId, role: "assistant", content: "", streaming: true },
       ])
 
+      let expired = false
       const onEvent = (event: SupportStreamEvent) => {
+        if (event.type === "card.expired") {
+          expired = true
+          return
+        }
         if (event.type === "message.started") {
           const persistedUser = mapMessage(event.data.message)
           setMessages((current) => current.map((message) => (message.id === userTempId ? persistedUser : message)))
@@ -152,7 +157,14 @@ export function useSupportChat() {
       }
 
       try {
-        await streamMessage({ conversationId, content, requestId, signal: controller.signal, onEvent })
+        await streamMessage({ conversationId, content, requestId, replyTo, signal: controller.signal, onEvent })
+        if (expired) {
+          const history = await listMessages(conversationId)
+          if (activeController.current === controller) {
+            setMessages(history)
+            setError("会话已更新，本次操作未执行。请核对最新消息。")
+          }
+        }
         await refreshConversations()
       } catch (streamError) {
         const wasAborted = streamError instanceof DOMException && streamError.name === "AbortError"

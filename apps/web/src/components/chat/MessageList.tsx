@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 
 import { BusinessCard } from "@/components/chat/BusinessCard"
+import { ClarificationCard } from "@/components/chat/ClarificationCard"
 import { ProgressStrip } from "@/components/chat/ProgressStrip"
 import type { ChatMessage } from "@/types/chat"
 
@@ -60,6 +61,12 @@ export function MessageList({ messages, onReply, replyDisabled }: MessageListPro
                   onRequestReview={message.id === reviewMessageId ? onReply : undefined}
                   onClarify={message === latestMessage && !replyDisabled && !message.streaming ? onReply : undefined}
                   reviewDisabled={replyDisabled}
+                />
+              ) : null}
+              {message.card && (message.card.kind === "rental" || message.card.kind === "billing") && message.card.review ? (
+                <ClarificationCard
+                  data={message.card.review}
+                  onReply={message === latestMessage && !replyDisabled && !message.streaming ? onReply : undefined}
                 />
               ) : null}
               {!message.streaming && message.content ? (

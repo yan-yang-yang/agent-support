@@ -19,6 +19,10 @@ class ConversationNotFoundError(LookupError):
     pass
 
 
+class StaleReplyError(ValueError):
+    pass
+
+
 class SQLiteConversationRepository:
     def __init__(self, database_path: Path) -> None:
         self.database_path = database_path
@@ -157,11 +161,22 @@ class SQLiteConversationRepository:
         card: dict[str, Any] | None = None,
         request_id: str | None = None,
         message_id: str | None = None,
+        reply_to: str | None = None,
     ) -> MessageDTO:
         await self.require_conversation(conversation_id, user_id)
         now = utc_now()
         resolved_id = message_id or str(uuid4())
         async with aiosqlite.connect(self.database_path) as database:
+            if reply_to:
+                # Claim the action only while its server-authored card is still the latest message.
+                await database.execute("BEGIN IMMEDIATE")
+                cursor = await database.execute(
+                    """SELECT id, role FROM messages WHERE conversation_id = ?
+                       ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+                    (conversation_id,),
+                )
+                if await cursor.fetchone() != (reply_to, "assistant"):
+                    raise StaleReplyError
             await database.execute(
                 """
                 INSERT INTO messages(id, conversation_id, role, content, card_json, request_id, created_at)

@@ -8,13 +8,13 @@ from typing import Any
 from uuid import uuid4
 
 from .agent.events import AgentCompletedEvent, ToolCompletedEvent, ToolStartedEvent
-from .agent.investigation_evidence import confirm_requested, investigation_for
+from .agent.reviews import confirmation_case
 from .agent.runner import AgentRunner
 from .memory.service import MemoryService
 from .model_gateway.protocol import ModelGateway, ModelGatewayError
 from .model_gateway.types import VERIFIED_RESPONSE_MARKER, ModelMessage, ModelRequest, TextDelta
 from .observability.service import TraceService, TraceSession
-from .repository import SQLiteConversationRepository
+from .repository import SQLiteConversationRepository, StaleReplyError
 from .schemas import MessageDTO
 
 
@@ -45,6 +45,7 @@ async def stream_support_reply(
     content: str,
     request_id: str,
     character_delay: float,
+    reply_to: str | None = None,
 ) -> AsyncIterator[str]:
     trace_session = await trace_service.start_turn(
         request_id=request_id,
@@ -66,6 +67,7 @@ async def stream_support_reply(
             content=content,
             request_id=request_id,
             character_delay=character_delay,
+            reply_to=reply_to,
         ):
             yield event
     except asyncio.CancelledError:
@@ -95,15 +97,18 @@ async def _stream_support_reply(
     content: str,
     request_id: str,
     character_delay: float,
+    reply_to: str | None,
 ) -> AsyncIterator[str]:
     assistant_id = str(uuid4())
-    user_message = await repository.append_message(
-        conversation_id,
-        user_id,
-        "user",
-        content,
-        request_id=request_id,
-    )
+    try:
+        user_message = await repository.append_message(
+            conversation_id, user_id, "user", content, request_id=request_id, reply_to=reply_to,
+        )
+    except StaleReplyError:
+        trace_session.error_code = "STALE_CARD"
+        trace_session.safe_fallback = True
+        yield encode_sse("card.expired", {"requestId": request_id})
+        return
     await memory_service.capture_user_message(
         user_id=user_id,
         conversation_id=conversation_id,
@@ -121,9 +126,14 @@ async def _stream_support_reply(
         if message.role == "user"
     )
     latest = memory_context.recent_messages[-1] if memory_context.recent_messages else None
+    if reply_to and (not latest or latest.id != reply_to):
+        trace_session.error_code = "STALE_CARD"
+        trace_session.safe_fallback = True
+        yield encode_sse("card.expired", {"requestId": request_id})
+        return
     previous_card = latest.card if latest and latest.role == "assistant" else None
-    if confirm_requested(content) and investigation_for(user_id, content) == "return_overcharge":
-        previous_card = _prior_review_card(await repository.list_messages(conversation_id, user_id), user_message.id)
+    if confirmation_case(content) and not previous_card:
+        previous_card = _prior_review_card(await repository.list_messages(conversation_id, user_id), user_message.id, content)
     trace_session.recent_message_count = len(memory_context.recent_messages)
     trace_session.summary_used = memory_context.summary is not None
     trace_session.long_term_memory_count = len(memory_context.long_term_memories)
@@ -179,9 +189,12 @@ async def _stream_support_reply(
     await asyncio.sleep(0.42)
     yield encode_sse("progress.updated", {"steps": progress_steps(labels, 2)})
 
-    guarded_reply = agent_result.decision is not None
+    # Never send a model fragment containing unverified amounts or actions to the customer.
+    guarded_reply = agent_result.decision is not None or agent_result.scenario in {
+        "billing_dispute", "return_failure", "nearby_station", "borrow_unavailable",
+    }
     verified_response = (
-        agent_result.verified_response if guarded_reply
+        agent_result.verified_response if agent_result.decision or agent_result.scenario in {"billing_dispute", "return_failure"}
         else memory_service.personalize(agent_result.verified_response, memory_context)
     )
     system_prompt = (
@@ -212,7 +225,10 @@ async def _stream_support_reply(
     model_fallback_reason = None
     clarification = agent_result.card and agent_result.card.get("kind") == "clarification"
     maintenance_reply = agent_result.card and agent_result.card.get("kind") == "maintenance_report"
-    if clarification or maintenance_reply or agent_result.scenario == "return_pending":
+    direct_action = agent_result.decision and agent_result.decision.outcome in {
+        "review_cancelled", "confirmation_required", "review_submitted", "no_fault_report",
+    }
+    if clarification or maintenance_reply or direct_action or agent_result.scenario == "return_pending":
         response_parts.append(verified_response)
     else:
         try:
@@ -239,6 +255,8 @@ async def _stream_support_reply(
                 "VERIFIED_REPLY_FALLBACK" if assistant_response else "MODEL_NO_TEXT_OUTPUT"
             )
             assistant_response = verified_response
+            trace_session.safe_fallback = True
+            trace_session.error_code = model_fallback_reason
         if not clarification:
             for offset in range(0, len(assistant_response), 8):
                 yield encode_sse("assistant.delta", {"delta": assistant_response[offset:offset + 8]})
@@ -283,13 +301,13 @@ def _reply_facts(value: str) -> str:
     return "".join(char for char in normalized if not char.isspace() and char not in "*\x60")
 
 
-def _prior_review_card(messages: list[MessageDTO], current_user_message_id: str) -> dict[str, Any] | None:
+def _prior_review_card(messages: list[MessageDTO], current_user_message_id: str, content: str) -> dict[str, Any] | None:
     current = next((index for index, item in enumerate(messages) if item.id == current_user_message_id), None)
     if current is None:
         return None
     for message in reversed(messages[:current]):
         if message.role == "assistant":
             return message.card
-        if not confirm_requested(message.content):
+        if confirmation_case(message.content) != confirmation_case(content):
             break
     return None

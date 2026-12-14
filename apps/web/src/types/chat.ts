@@ -10,7 +10,11 @@ export interface ProgressStep {
 export interface ActiveRentalCardData {
   kind: "rental"
   startedAt: string
-  station: string
+  station?: string
+  returnStation?: string
+  orderId?: string
+  review?: ClarificationCardData
+  ticketId?: string
   fee: string
   status: string
   returnTip?: string
@@ -23,6 +27,8 @@ export interface BillingCardData {
   baseFee: string
   overtimeFee: string
   total: string
+  review?: ClarificationCardData
+  ticketId?: string
 }
 
 export interface StationCardData {
@@ -58,7 +64,7 @@ export interface ClarificationOption {
 
 export interface ClarificationCardData {
   kind: "clarification"
-  case: "billing_dispute" | "borrow_unavailable" | "return_pending"
+  case: "billing_dispute" | "borrow_unavailable" | "return_pending" | "return_failure" | "nearby_station"
   candidateIds: string[]
   title?: string
   prompt?: string

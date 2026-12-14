@@ -72,16 +72,16 @@ export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled 
             {data.ticketId ? <DataRow label="复核工单号" value={data.ticketId} mono strong /> : null}
           </dl>
           {data.outcome === "review_available" && onRequestReview ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="mt-3 w-full text-primary"
-              disabled={reviewDisabled}
-              onClick={() => onRequestReview(REVIEW_CONFIRMATION_TEXT)}
-            >
-              {REVIEW_CONFIRMATION_TEXT}
-            </Button>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button type="button" className="h-11 px-2" disabled={reviewDisabled}
+                onClick={() => onRequestReview(REVIEW_CONFIRMATION_TEXT)}>
+                {REVIEW_CONFIRMATION_TEXT}
+              </Button>
+              <Button type="button" variant="outline" className="h-11 px-2" disabled={reviewDisabled}
+                onClick={() => onRequestReview("先不提交")}>
+                先不提交
+              </Button>
+            </div>
           ) : null}
         </CardContent>
       </Card>
@@ -100,9 +100,12 @@ export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled 
             <span className="rounded-md bg-[#fff4e5] px-2 py-0.5 text-xs font-medium text-[#d58716]">{data.status}</span>
           </div>
           <dl className="space-y-2.5 text-sm">
+            {data.orderId ? <DataRow label="订单号" value={data.orderId} mono /> : null}
             <DataRow label="借出时间" value={data.startedAt} mono />
-            <DataRow label="借出网点" value={data.station} />
+            {data.returnStation ? <DataRow label="还伞网点" value={data.returnStation} />
+              : data.station ? <DataRow label="借出网点" value={data.station} /> : null}
             <DataRow label="当前费用" value={data.fee} strong mono />
+            {data.ticketId ? <DataRow label="工单号" value={data.ticketId} mono strong /> : null}
           </dl>
           <div className="my-3 h-px bg-border" />
           <div className="flex items-start gap-2.5 rounded-xl bg-[#eaf4ff] p-3 text-[13px] font-medium leading-[19px]">
@@ -130,6 +133,7 @@ export function BusinessCard({ data, onRequestReview, onClarify, reviewDisabled 
             <DataRow label="超时费" value={data.overtimeFee} mono />
             <div className="h-px bg-border" />
             <DataRow label="合计" value={data.total} strong mono />
+            {data.ticketId ? <DataRow label="复核工单号" value={data.ticketId} mono strong /> : null}
           </dl>
           <p className="mt-3 text-xs text-[#8c98a4]">金额来自模拟业务记录，AI 不会自行修改账单。</p>
         </CardContent>

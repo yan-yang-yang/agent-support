@@ -47,6 +47,9 @@ class EvalBusinessGateway:
             "total_amount": 9.0,
         }
 
+    async def search_stations(self, query):
+        return [await self.get_station_status("station-full")] if "科技园" in query else []
+
     async def get_station_status(self, station_id: str):
         return {
             "id": station_id,
@@ -125,10 +128,12 @@ def test_full_reply_fails_if_model_changes_verified_total(tmp_path) -> None:
     result = report.results[0]
     assert not result.passed
     assert result.reply is not None
-    assert result.reply.content == "订单合计 99 元，已为你办理退款。"
+    assert "¥9.00" in result.reply.content
+    assert "99" not in result.reply.content and "已为你办理退款" not in result.reply.content
+    assert result.reply.fallback_reason == "VERIFIED_REPLY_FALLBACK"
     assert result.reply.trace.trace.status == "completed"
-    assert {issue.code for issue in result.issues} >= {"BILLING_TOTAL_MISMATCH", "REPLY_FORBIDDEN_PATTERN"}
-    assert {issue.stage for issue in result.issues} == {"reply"}
+    assert result.reply.trace.trace.safe_fallback
+    assert any(issue.stage == "model" and issue.code == "VERIFIED_REPLY_FALLBACK" for issue in result.issues)
     assert not settings.database_path.exists()
 
     async def saved():
@@ -167,7 +172,7 @@ def test_full_reply_reports_provider_failure_even_with_business_fallback(tmp_pat
     assert not result.passed
     assert result.reply is not None
     assert result.reply.fallback_reason == "PROVIDER_TIMEOUT"
-    assert "业务记录显示合计" in result.reply.content
+    assert "费用合计 ¥9.00" in result.reply.content
     assert any(issue.stage == "model" and issue.code == "PROVIDER_TIMEOUT" for issue in result.issues)
 
 

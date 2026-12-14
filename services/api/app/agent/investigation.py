@@ -17,7 +17,7 @@ from ..tools.types import ToolContext, ToolResult
 from .clarification import TENTATIVE_LOCATION, choice_id, station_confirmation, station_key
 from .events import AgentCompletedEvent, AgentEvent, AgentResult, ToolCompletedEvent, ToolStartedEvent
 from .investigation_evidence import (
-    TOOL_MODELS, TOOL_NAMES, TOOL_REASONS, Investigation, Review, Scope, UnlockResult,
+    TOOL_MODELS, TOOL_NAMES, TOOL_REASONS, DeviceHealth, Investigation, Review, Scope, UnlockResult,
     available_tools, confirm_requested, matches_scope,
 )
 from .investigation_verdict import Verdict, determine_verdict, missing
@@ -102,9 +102,10 @@ class InvestigationRunner:
                 yield event
 
         unlock = reads.get("unlock_result")
-        if scenario == "borrow_unavailable" and scope.station_id and len(calls) < limit and (
-            not isinstance(unlock, UnlockResult) or unlock.status != "succeeded"
-        ):
+        device = reads.get("device_health")
+        if (scenario == "borrow_unavailable" and scope.station_id and len(calls) < limit
+                and isinstance(unlock, UnlockResult) and unlock.status != "succeeded"
+                and isinstance(device, DeviceHealth) and (not device.online or device.available_umbrellas > 0)):
             async for event in self._batch(["fault_report"], "规则", context, scope.station_id, reads, calls):
                 yield event
         verdict = determine_verdict(scope, reads)

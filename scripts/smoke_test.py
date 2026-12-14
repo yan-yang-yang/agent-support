@@ -93,7 +93,7 @@ def run(base_url: str) -> None:
 
     events = stream_events(
         f"{base_url}/api/v1/conversations/{conversation['id']}/messages:stream",
-        payload={"content": "附近哪里可以还伞？", "request_id": request_id},
+        payload={"content": "科技园 A 口附近哪里可以还伞？", "request_id": request_id},
         opener=opener,
     )
     event_names = [name for name, _ in events]

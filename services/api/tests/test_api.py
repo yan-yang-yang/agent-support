@@ -43,6 +43,9 @@ class FakeBusinessGateway:
             "total_amount": 3.0,
         }
 
+    async def search_stations(self, query):
+        return [await self.get_station_status("station-full")] if "科技园" in query else []
+
     async def get_station_status(self, station_id: str) -> dict[str, object]:
         return {
             "id": station_id,
@@ -153,7 +156,7 @@ def test_conversation_history_and_sse_persist_messages(tmp_path) -> None:
         with client.stream(
             "POST",
             f"/api/v1/conversations/{conversation_id}/messages:stream",
-            json={"content": "雨伞插不进去，怎么还伞？", "request_id": "request-001"},
+            json={"content": "雨伞插不进去，怎么还伞？我在科技园 A 口", "request_id": "request-001"},
         ) as response:
             assert response.status_code == 200
             events = parse_sse(response.read().decode())
@@ -167,7 +170,7 @@ def test_conversation_history_and_sse_persist_messages(tmp_path) -> None:
         messages = client.get(f"/api/v1/conversations/{conversation_id}/messages").json()
         assert [message["role"] for message in messages] == ["user", "assistant"]
         assert messages[1]["card"]["kind"] == "rental"
-        assert messages[1]["card"]["station"] == "测试满桩网点"
+        assert messages[1]["card"]["returnStation"] == "测试满桩网点"
 
         conversations = client.get("/api/v1/conversations").json()
         assert conversations[0]["id"] == conversation_id
@@ -211,7 +214,9 @@ def test_model_failure_falls_back_to_verified_business_response(tmp_path) -> Non
         assert response.status_code == 200
         events = parse_sse(response.text)
         completed = next(data for event, data in events if event == "assistant.completed")
+        assert completed["message"]["card"]["orderId"] == "ORDER-TEST"
         assert "ORDER-TEST" in completed["message"]["content"]
+        assert "¥3.00" in completed["message"]["content"]
         assert completed["message"]["card"]["kind"] == "billing"
 
 
@@ -249,7 +254,7 @@ def test_long_term_memory_is_shared_across_user_conversations_and_can_be_cleared
         second = client.post("/api/v1/conversations", json={}, headers=headers).json()
         response = client.post(
             f"/api/v1/conversations/{second['id']}/messages:stream",
-            json={"content": "附近哪里可以还伞？", "request_id": "memory-request-002"},
+            json={"content": "科技园 A 口附近哪里可以还伞？", "request_id": "memory-request-002"},
             headers=headers,
         )
         events = parse_sse(response.text)

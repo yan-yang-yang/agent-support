@@ -116,7 +116,10 @@ class ToolExecutor:
         if name == "get_order_billing":
             assert isinstance(arguments, GetOrderBillingArguments)
             billing = await self._gateway.get_order_billing(arguments.order_id)
-            return BillingRecord.model_validate(billing).model_dump(mode="json")
+            record = BillingRecord.model_validate(billing)
+            if record.order_id != arguments.order_id:
+                raise BusinessGatewayError("Billing order mismatch", safe_code="BILLING_ORDER_MISMATCH")
+            return record.model_dump(mode="json")
 
         if name == "get_station_status":
             assert isinstance(arguments, GetStationStatusArguments)

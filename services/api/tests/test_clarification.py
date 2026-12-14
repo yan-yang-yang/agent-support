@@ -25,6 +25,9 @@ class ClarificationBusiness:
         order = next(order for order in self.orders if order["id"] == order_id)
         return {"order_id": order_id, "items": [], "total_amount": order["total_amount"]}
 
+    async def get_active_rental(self, user_id):
+        return None
+
     async def search_stations(self, query):
         query = "".join(query.lower().split())
         if "a口" in query:

@@ -121,6 +121,13 @@ def _borrow_issue(scope: Scope, reads: dict[str, BaseModel | None]) -> Verdict:
             "设备记录开锁成功，取伞结果仍由现场确认。",
             (("网点", scope.station_name),),
         )
+    if isinstance(device, DeviceHealth) and device.online and device.available_umbrellas == 0:
+        tip = (f"您可以去{alternative.station_name}借伞。"
+               if isinstance(alternative, NearbyBorrow) and alternative.available_umbrellas else "请稍后再试。")
+        return Verdict(
+            "resolved", "暂无可借雨伞", f"抱歉，{scope.station_name}目前无伞可借。{tip}",
+            "设备在线但库存为零，未登记设备故障。", (("网点", scope.station_name), ("可借", "0 把")),
+        )
     unlock_note = "设备反馈开锁失败" if isinstance(unlock, UnlockResult) and unlock.status == "failed" else "本次扫码缺少开锁结果"
     device_note = f"设备{'在线' if device.online else '离线'}，库存快照 {device.available_umbrellas} 把。" if isinstance(device, DeviceHealth) else "设备状态未取得。"
     report = reads.get("fault_report")

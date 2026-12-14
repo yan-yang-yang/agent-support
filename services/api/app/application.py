@@ -401,6 +401,7 @@ def create_app(
                 conversation_id=conversation_id,
                 content=payload.content.strip(),
                 request_id=payload.request_id,
+                reply_to=payload.reply_to,
                 character_delay=resolved_settings.stream_character_delay,
             ):
                 if await request.is_disconnected():

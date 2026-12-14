@@ -48,6 +48,7 @@ class CreateConversationRequest(BaseModel):
 class SendMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=500)
     request_id: str = Field(min_length=8, max_length=80)
+    reply_to: str | None = Field(default=None, min_length=1, max_length=80)
 
 
 class AuthUserDTO(BaseModel):

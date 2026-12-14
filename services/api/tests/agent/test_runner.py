@@ -42,6 +42,9 @@ class ScenarioBusinessGateway:
             "total_amount": 12.0,
         }
 
+    async def search_stations(self, query):
+        return [await self.get_station_status("station-full")] if "科技园" in query else []
+
     async def get_station_status(self, station_id: str):
         return {
             "id": station_id,
@@ -136,11 +139,11 @@ def test_routes_supported_scenarios(tmp_path, text: str, scenario: str) -> None:
 
 def test_return_failure_uses_safe_read_tools_and_recommends_capacity(tmp_path) -> None:
     runner, _ = build_runner(tmp_path)
-    result = run(runner, "伞插不进去")
+    result = run(runner, "科技园 A 口伞插不进去")
 
     assert result.executed_tools == (
         "get_active_rental",
-        "get_station_status",
+        "search_stations",
         "get_order_billing",
         "find_nearby_stations",
     )
@@ -150,22 +153,23 @@ def test_return_failure_uses_safe_read_tools_and_recommends_capacity(tmp_path) -
     assert "附近可用网点" in result.verified_response
 
 
-def test_billing_amounts_come_from_tools_and_refund_only_creates_ticket(tmp_path) -> None:
+def test_billing_uses_verified_amount_and_offers_review_without_creating_ticket(tmp_path) -> None:
     runner, _ = build_runner(tmp_path)
     result = run(runner, "费用不对，给我退款")
 
     assert result.card is not None
     assert result.card["total"] == "¥12.00"
-    assert "create_support_ticket" in result.executed_tools
+    assert "create_support_ticket" not in result.executed_tools
+    assert result.card["review"]["case"] == "billing_dispute"
     assert "refund" not in result.executed_tools
     assert "没有执行退款" in result.verified_response
 
 
 def test_nearby_station_returns_sorted_business_inventory(tmp_path) -> None:
     runner, _ = build_runner(tmp_path)
-    result = run(runner, "附近哪里可以还伞")
+    result = run(runner, "科技园 A 口附近哪里可以还伞")
 
-    assert result.executed_tools == ("find_nearby_stations",)
+    assert result.executed_tools == ("search_stations", "find_nearby_stations")
     assert result.card is not None
     assert result.card["stations"][0]["distance"] == "181m"
     assert result.card["stations"][0]["docks"] == 4
@@ -200,7 +204,8 @@ def test_ambiguous_follow_up_reuses_recent_supported_scenario(tmp_path) -> None:
     )
 
     assert result.scenario == "return_failure"
-    assert "create_support_ticket" in result.executed_tools
+    assert result.card["reviewRequested"]
+    assert "create_support_ticket" not in result.executed_tools
 
 
 def test_unrelated_question_does_not_inherit_previous_scenario(tmp_path) -> None:
@@ -217,7 +222,7 @@ def test_unrelated_question_does_not_inherit_previous_scenario(tmp_path) -> None
 
 def test_tool_loop_stops_at_configured_limit(tmp_path) -> None:
     runner, _ = build_runner(tmp_path, max_tool_calls=2)
-    result = run(runner, "伞插不进去")
+    result = run(runner, "科技园 A 口伞插不进去")
 
     assert len(result.executed_tools) == 2
     assert result.safe_fallback is True

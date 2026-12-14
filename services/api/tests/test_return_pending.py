@@ -103,3 +103,19 @@ def test_unclear_charge_wording_checks_order_state_before_assuming_a_settled_ord
         message, trace = turn(client, open_conversation(client), "我伞还了，为什么又扣了钱？", "return-check-001")
     assert trace["trace"]["scenario"] == "return_pending"
     assert message["card"]["step"] == "physical"
+
+
+def test_pending_return_cancel_expires_card_and_receipt_change_needs_new_confirmation(make_chat):
+    client, business = make_chat("2026-11-16T17:55:00+08:00")
+    with client:
+        authenticate(client, "demo-return-fee-user")
+        conversation = open_conversation(client)
+        offer, _ = turn(client, conversation, ISSUE, "pending-review-001")
+        confirm = offer["card"]["options"][0]["reply"]
+        business.confirmed_at = "2026-11-16T18:09:00+08:00"
+        new, _ = turn(client, conversation, confirm, "pending-review-002")
+        assert not business.tickets and "18:09" in new["card"]["hint"]
+        cancel, trace = turn(client, conversation, new["card"]["alternative"]["reply"], "pending-review-003")
+        assert trace["decision"]["outcome"] == "review_cancelled" and cancel["card"] is None
+        turn(client, conversation, confirm, "pending-review-004")
+        assert not business.tickets

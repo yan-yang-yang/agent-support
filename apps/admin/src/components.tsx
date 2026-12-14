@@ -73,6 +73,9 @@ const decisionNames = new Map([
   ["resolved", "已查明"],
   ["evidence_missing", "证据不足"],
   ["review_submitted", "已提交复核"],
+  ["review_cancelled", "已取消提交"],
+  ["no_fault_report", "未登记设备故障"],
+  ["needs_return", "需继续归还"],
   ["confirmation_required", "待用户确认"],
   ["needs_clarification", "待补充信息"],
 ])

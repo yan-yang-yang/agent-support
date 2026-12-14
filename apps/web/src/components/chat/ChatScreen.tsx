@@ -47,7 +47,7 @@ export function ChatScreen() {
         ) : hasMessages ? (
           <MessageList
             messages={messages}
-            onReply={sendMessage}
+            onReply={(text) => sendMessage(text, messages[messages.length - 1]?.id)}
             replyDisabled={isStreaming || !activeConversationId}
           />
         ) : (
