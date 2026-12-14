@@ -1,5 +1,7 @@
 # Agent Support
 
+接手开发请先看 [开发交接文档](HANDOFF.md)，其中包含当前实现、演示验收步骤和下一阶段建议。
+
 公共雨伞智能客服演示项目。当前包含 React H5、签名用户入口与 HttpOnly 会话、FastAPI SSE、SQLite 会话持久化、历史会话切换、独立的模拟公共雨伞业务服务、可切换的 OpenAI-Compatible Model Gateway、LangGraph Agent、安全 Tool Executor、长短期记忆、上下文压缩、轮次 Trace 与自动评测。还伞失败、计费问题和附近网点三种流程的数据都通过白名单工具查询，不在前端或模型中编造订单事实。
 
 ## Docker Compose 一键启动
